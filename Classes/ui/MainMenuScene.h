@@ -6,7 +6,7 @@
 
 namespace ui {
 
-class MainMenuScene : public cocos2d::Scene {
+class MainMenuScene final : public cocos2d::Scene {
 public:
     static cocos2d::Scene* createScene();
 
@@ -15,7 +15,7 @@ public:
     CREATE_FUNC(MainMenuScene);
 
 private:
-    void setStatusMessage(const std::string& message);
+    void setStatusMessage(const std::string& message, const cocos2d::Color3B& color);
 
     cocos2d::Label* status_label_ = nullptr;
 };

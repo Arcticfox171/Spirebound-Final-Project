@@ -46,14 +46,51 @@ list(APPEND GAME_HEADER
     Classes/battle/ContentRegistry.h
 )
 
-# Application entry & UI scenes (Member C)
+# Game content module (Member B)
+list(APPEND GAME_HEADER
+    Classes/content/Card.h
+    Classes/content/Character.h
+    Classes/content/Effect.h
+    Classes/content/Enemy.h
+    Classes/content/GameplayData.h
+    Classes/content/Relic.h
+)
+list(APPEND GAME_SOURCE
+    Classes/content/Card.cpp
+    Classes/content/Character.cpp
+    Classes/content/Enemy.cpp
+    Classes/content/GameplayData.cpp
+    Classes/content/Relic.cpp
+)
+
+# Single-player adventure & shared UI (Member C)
 list(APPEND GAME_HEADER
     Classes/AppDelegate.h
+    Classes/adventure/AdventureRun.h
+    Classes/adventure/AdventureTypes.h
+    Classes/ui/CharacterSelectScene.h
     Classes/ui/MainMenuScene.h
+    Classes/ui/MapScene.h
+    Classes/ui/MultiplayerEntry.h
+    Classes/ui/ResultScene.h
+    Classes/ui/RewardScene.h
+    Classes/ui/UiTheme.h
+    Classes/ui/battle/BattleScene.h
+    Classes/ui/battle/IBattleSession.h
+    Classes/ui/battle/LocalBattleSession.h
 )
 list(APPEND GAME_SOURCE
     Classes/AppDelegate.cpp
+    Classes/adventure/AdventureRun.cpp
+    Classes/ui/CharacterSelectScene.cpp
     Classes/ui/MainMenuScene.cpp
+    Classes/ui/MapScene.cpp
+    Classes/ui/MultiplayerEntry.cpp
+    Classes/ui/ResultScene.cpp
+    Classes/ui/RewardScene.cpp
+    Classes/ui/UiTheme.cpp
+    Classes/ui/battle/BattleScene.cpp
+    Classes/ui/battle/LocalBattleSession.cpp
 )
 
 if(WINDOWS)
