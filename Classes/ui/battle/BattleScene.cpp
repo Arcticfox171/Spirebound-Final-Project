@@ -686,16 +686,17 @@ void BattleScene::rebuildBattleLog() {
     float total_height = 10.0f;
     for (std::size_t i = start_idx; i < log.size(); ++i) {
         const std::string line = formatEventLine(log[i]);
-        auto* lbl = cocos2d::Label::createWithSystemFont(line, theme::kFontName, 12.5f);
+        const auto line_color =
+            std::holds_alternative<battle::RelicTriggered>(log[i].data)
+                ? theme::kTextGold
+                : (std::holds_alternative<battle::EnemyIntentChanged>(log[i].data)
+                       ? theme::kTextPurple
+                       : (std::holds_alternative<battle::BattleEnded>(log[i].data)
+                              ? theme::kTextGreen
+                              : theme::kTextPrimary));
+        auto* lbl = theme::createStyledLabel(line, 12.5f, line_color, false);
         lbl->setAnchorPoint(cocos2d::Vec2(0.0f, 1.0f));
         lbl->setDimensions(view_w - 10.0f, 0.0f);
-        lbl->setColor(std::holds_alternative<battle::RelicTriggered>(log[i].data)
-                          ? theme::kTextGold
-                          : (std::holds_alternative<battle::EnemyIntentChanged>(log[i].data)
-                                 ? theme::kTextPurple
-                                 : (std::holds_alternative<battle::BattleEnded>(log[i].data)
-                                        ? theme::kTextGreen
-                                        : theme::kTextPrimary)));
         total_height += lbl->getContentSize().height + 5.0f;
         labels.push_back(lbl);
     }

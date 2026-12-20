@@ -111,9 +111,22 @@ cocos2d::Label* createStyledLabel(const std::string& text,
                                   float font_size,
                                   const cocos2d::Color3B& color,
                                   bool with_shadow) {
-    auto* label = cocos2d::Label::createWithSystemFont(text, kFontName, font_size);
+    cocos2d::Label* label = nullptr;
+    if (fileExists(kFontPath)) {
+        label = cocos2d::Label::createWithTTF(text, kFontPath, font_size);
+    }
+    if (label == nullptr) {
+        label = cocos2d::Label::createWithSystemFont(text, kFallbackFontName, font_size);
+    }
+    if (label == nullptr) {
+        return nullptr;
+    }
+
     label->setColor(color);
     if (with_shadow) {
+        if (label->getTTFConfig().fontFilePath == kFontPath && font_size >= 18.0f) {
+            label->enableOutline(cocos2d::Color4B(12, 14, 20, 215), 1);
+        }
         label->enableShadow(cocos2d::Color4B(0, 0, 0, 210), cocos2d::Size(1.5f, -1.5f), 2);
     }
     return label;

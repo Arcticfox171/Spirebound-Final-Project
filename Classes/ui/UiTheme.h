@@ -11,7 +11,8 @@ namespace ui {
 
 namespace theme {
 
-inline constexpr const char* kFontName = "Microsoft YaHei";
+inline constexpr const char* kFontPath = "fonts/wqy-microhei.ttc";
+inline constexpr const char* kFallbackFontName = "Microsoft YaHei";
 
 inline const cocos2d::Color4B kBgDark(18, 22, 34, 255);
 inline const cocos2d::Color4F kPanelFill(0.09f, 0.11f, 0.16f, 0.92f);
