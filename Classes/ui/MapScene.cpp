@@ -268,15 +268,14 @@ void MapScene::buildMapGraph() {
         }
 
         // Clean parchment ink label beneath icon
-        auto* name_lbl = cocos2d::Label::createWithSystemFont(
-            node.title + (cleared ? "（已通关）" : ""), theme::kFontName, is_boss ? 19.0f : 16.5f);
-        name_lbl->setColor(reachable ? cocos2d::Color3B(132, 24, 22) : theme::kTextInk);
+        auto* name_lbl = theme::createStyledLabel(
+            node.title + (cleared ? "（已通关）" : ""), is_boss ? 19.0f : 16.5f,
+            reachable ? cocos2d::Color3B(132, 24, 22) : theme::kTextInk, false);
         name_lbl->setPosition(cocos2d::Vec2(0.0f, -stamp_dim * 0.5f - 18.0f));
         node_root->addChild(name_lbl, 3);
 
-        auto* sub_lbl =
-            cocos2d::Label::createWithSystemFont(node.subtitle, theme::kFontName, 13.5f);
-        sub_lbl->setColor(cocos2d::Color3B(84, 64, 48));
+        auto* sub_lbl = theme::createStyledLabel(
+            node.subtitle, 13.5f, cocos2d::Color3B(84, 64, 48), false);
         sub_lbl->setPosition(cocos2d::Vec2(0.0f, -stamp_dim * 0.5f - 38.0f));
         node_root->addChild(sub_lbl, 3);
 
