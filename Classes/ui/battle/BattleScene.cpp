@@ -166,6 +166,7 @@ void BattleScene::buildStaticLayout() {
     enemies_layer_ = cocos2d::Node::create();
     hand_layer_ = cocos2d::Node::create();
     fx_layer_ = cocos2d::Node::create();
+    pile_overlay_layer_ = cocos2d::Node::create();
     overlay_layer_ = cocos2d::Node::create();
 
     addChild(players_layer_, 3);
@@ -173,6 +174,7 @@ void BattleScene::buildStaticLayout() {
     addChild(hand_layer_, 6);
     addChild(hud_layer_, 7);
     addChild(fx_layer_, 12);
+    addChild(pile_overlay_layer_, 22);
     addChild(overlay_layer_, 25);
 }
 
@@ -213,6 +215,7 @@ void BattleScene::refreshAll() {
     rebuildEnemies();
     rebuildHandAndControls();
     rebuildBattleLog();
+    rebuildPileOverlay();
     rebuildFinishOverlay();
 }
 
@@ -563,35 +566,50 @@ void BattleScene::rebuildHandAndControls() {
     orb_root->addChild(energy_lbl, 2);
     hand_layer_->addChild(orb_root, 5);
 
-    // Draw pile icon underneath energy orb
+    // Draw pile clickable button underneath energy orb
+    const cocos2d::Size draw_btn_size(122.0f, 64.0f);
     auto* draw_node = cocos2d::Node::create();
-    draw_node->setPosition(cocos2d::Vec2(origin.x + 86.0f, origin.y + 58.0f));
-    if (auto* deck_ico = theme::createFittedSprite("art/icon_deck.png", cocos2d::Size(44.0f, 44.0f))) {
+    draw_node->setPosition(cocos2d::Vec2(origin.x + 86.0f, origin.y + 54.0f));
+    draw_node->addChild(theme::createBoxNode(
+        draw_btn_size, cocos2d::Color4F(0.09f, 0.14f, 0.22f, 0.88f), theme::kPanelBorder));
+    if (auto* deck_ico = theme::createFittedSprite("art/icon_deck.png", cocos2d::Size(38.0f, 38.0f))) {
+        deck_ico->setPosition(cocos2d::Vec2(-34.0f, 0.0f));
         draw_node->addChild(deck_ico);
     }
     auto* draw_lbl = theme::createStyledLabel(
-        "抽牌 " + std::to_string(local_player->drawPile.size()), 16.0f, theme::kTextBlue, true);
-    draw_lbl->setPosition(cocos2d::Vec2(0.0f, -32.0f));
+        "抽牌\n" + std::to_string(local_player->drawPile.size()) + " 张", 15.0f, theme::kTextBlue,
+        true);
+    draw_lbl->setAlignment(cocos2d::TextHAlignment::CENTER, cocos2d::TextVAlignment::CENTER);
+    draw_lbl->setPosition(cocos2d::Vec2(20.0f, 0.0f));
     draw_node->addChild(draw_lbl);
+    theme::attachCenteredClickHandler(
+        draw_node, draw_btn_size, [this]() { openPileModal(PileModal::DrawPile); });
     hand_layer_->addChild(draw_node, 5);
 
-    // Bottom-Right: Classic bronze-gold End Turn button + Discard/Exhaust counters
+    // Bottom-Right: Classic bronze-gold End Turn button + clickable Discard/Exhaust pile buttons
     auto* end_turn_btn = theme::createActionButton(
         local_player->turnEnded ? "已结束" : "结束回合", cocos2d::Size(156.0f, 56.0f),
         local_player->turnEnded ? theme::kPanelFill : theme::kBronzeFill, theme::kGoldBorder,
         theme::kTextGold, 22.0f, [this]() { onEndTurnClicked(); });
     end_turn_btn->setPosition(
-        cocos2d::Vec2(origin.x + visible_size.width - 96.0f, origin.y + 152.0f));
+        cocos2d::Vec2(origin.x + visible_size.width - 96.0f, origin.y + 158.0f));
     hand_layer_->addChild(end_turn_btn, 5);
 
-    auto* piles_lbl = theme::createStyledLabel(
-        "弃牌堆：" + std::to_string(local_player->discardPile.size()) + " 张\n消耗堆：" +
-            std::to_string(local_player->exhaustPile.size()) + " 张",
-        15.0f, theme::kTextSecondary, true);
-    piles_lbl->setAlignment(cocos2d::TextHAlignment::CENTER, cocos2d::TextVAlignment::CENTER);
-    piles_lbl->setPosition(
-        cocos2d::Vec2(origin.x + visible_size.width - 96.0f, origin.y + 70.0f));
-    hand_layer_->addChild(piles_lbl, 5);
+    auto* discard_btn = theme::createActionButton(
+        "弃牌堆 " + std::to_string(local_player->discardPile.size()), cocos2d::Size(156.0f, 38.0f),
+        cocos2d::Color4F(0.14f, 0.13f, 0.19f, 0.90f), theme::kPanelBorder, theme::kTextPrimary,
+        15.0f, [this]() { openPileModal(PileModal::DiscardPile); });
+    discard_btn->setPosition(
+        cocos2d::Vec2(origin.x + visible_size.width - 96.0f, origin.y + 92.0f));
+    hand_layer_->addChild(discard_btn, 5);
+
+    auto* exhaust_btn = theme::createActionButton(
+        "消耗堆 " + std::to_string(local_player->exhaustPile.size()), cocos2d::Size(156.0f, 34.0f),
+        cocos2d::Color4F(0.18f, 0.11f, 0.14f, 0.88f), theme::kPanelBorder, theme::kTextSecondary,
+        14.0f, [this]() { openPileModal(PileModal::ExhaustPile); });
+    exhaust_btn->setPosition(
+        cocos2d::Vec2(origin.x + visible_size.width - 96.0f, origin.y + 46.0f));
+    hand_layer_->addChild(exhaust_btn, 5);
 
     // Bottom-Center: Authentic Fanned Slay-the-Spire Hand of Real Spire Cards!
     const auto& hand = local_player->hand;
@@ -693,6 +711,144 @@ void BattleScene::rebuildBattleLog() {
     }
 
     log_scroll_->jumpToBottom();
+}
+
+void BattleScene::openPileModal(PileModal modal) {
+    active_pile_modal_ = (active_pile_modal_ == modal) ? PileModal::None : modal;
+    rebuildPileOverlay();
+}
+
+void BattleScene::rebuildPileOverlay() {
+    if (pile_overlay_layer_ == nullptr) {
+        return;
+    }
+    pile_overlay_layer_->removeAllChildren();
+    if (active_pile_modal_ == PileModal::None || !session_) {
+        return;
+    }
+
+    const battle::PlayerState* local_player = nullptr;
+    for (const auto& p : session_->getState().players) {
+        if (p.unit.id == session_->getLocalPlayerId()) {
+            local_player = &p;
+            break;
+        }
+    }
+    if (local_player == nullptr) {
+        return;
+    }
+
+    const std::vector<battle::CardInstance>* pile = nullptr;
+    std::string title;
+    std::string subtitle;
+    switch (active_pile_modal_) {
+        case PileModal::DrawPile:
+            pile = &local_player->drawPile;
+            title = "抽牌堆（共 " + std::to_string(pile->size()) + " 张）";
+            subtitle = "抽牌堆为空时将自动洗混弃牌堆补入；以下展示本堆剩余卡牌";
+            break;
+        case PileModal::DiscardPile:
+            pile = &local_player->discardPile;
+            title = "弃牌堆（共 " + std::to_string(pile->size()) + " 张）";
+            subtitle = "已打出与回合末弃置的卡牌会进入弃牌堆，待下次洗牌重抽";
+            break;
+        case PileModal::ExhaustPile:
+            pile = &local_player->exhaustPile;
+            title = "消耗堆（共 " + std::to_string(pile->size()) + " 张）";
+            subtitle = "本场战斗中已消耗的卡牌（本场不会再洗回抽牌堆）";
+            break;
+        case PileModal::None:
+            return;
+    }
+
+    const auto visible_size = cocos2d::Director::getInstance()->getVisibleSize();
+    const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
+    const float cx = origin.x + visible_size.width * 0.5f;
+    const float cy = origin.y + visible_size.height * 0.5f;
+
+    auto* dimmer = cocos2d::LayerColor::create(cocos2d::Color4B(6, 8, 12, 212));
+    pile_overlay_layer_->addChild(dimmer, 0);
+
+    auto* blocker = cocos2d::EventListenerTouchOneByOne::create();
+    blocker->setSwallowTouches(true);
+    blocker->onTouchBegan = [](cocos2d::Touch*, cocos2d::Event*) { return true; };
+    dimmer->getEventDispatcher()->addEventListenerWithSceneGraphPriority(blocker, dimmer);
+
+    auto* heading = theme::createStyledLabel(title, 30.0f, theme::kTextGold, true);
+    heading->setPosition(cocos2d::Vec2(cx, origin.y + visible_size.height - 50.0f));
+    pile_overlay_layer_->addChild(heading, 2);
+
+    auto* sub_lbl = theme::createStyledLabel(subtitle, 16.0f, theme::kTextSecondary, true);
+    sub_lbl->setPosition(cocos2d::Vec2(cx, origin.y + visible_size.height - 86.0f));
+    pile_overlay_layer_->addChild(sub_lbl, 2);
+
+    if (pile->empty()) {
+        auto* empty_lbl = theme::createStyledLabel("当前牌堆为空", 24.0f, theme::kTextSecondary, true);
+        empty_lbl->setPosition(cocos2d::Vec2(cx, cy));
+        pile_overlay_layer_->addChild(empty_lbl, 2);
+    } else {
+        auto* scroll = cocos2d::ui::ScrollView::create();
+        scroll->setDirection(cocos2d::ui::ScrollView::Direction::VERTICAL);
+        scroll->setContentSize(cocos2d::Size(1020.0f, 500.0f));
+        scroll->setAnchorPoint(cocos2d::Vec2(0.5f, 0.5f));
+        scroll->setPosition(cocos2d::Vec2(cx, cy - 12.0f));
+        scroll->setBounceEnabled(true);
+
+        constexpr int kCols = 5;
+        constexpr float kCardScale = 0.72f;
+        constexpr float kCellW = 196.0f;
+        constexpr float kCellH = 264.0f;
+
+        // Display in clean sorted order by definitionId for draw pile (like Slay the Spire),
+        // or chronological order for discard/exhaust piles.
+        std::vector<battle::CardInstance> display_cards = *pile;
+        if (active_pile_modal_ == PileModal::DrawPile) {
+            std::sort(display_cards.begin(), display_cards.end(),
+                      [](const battle::CardInstance& a, const battle::CardInstance& b) {
+                          return a.definitionId < b.definitionId;
+                      });
+        }
+
+        const int rows = static_cast<int>((display_cards.size() + kCols - 1) / kCols);
+        const float inner_h = std::max(500.0f, static_cast<float>(rows) * kCellH + 20.0f);
+        scroll->setInnerContainerSize(cocos2d::Size(1020.0f, inner_h));
+
+        for (std::size_t i = 0; i < display_cards.size(); ++i) {
+            const auto& inst = display_cards[i];
+            const auto info = session_->findCardInfo(inst.definitionId);
+            theme::CardRenderSpec render;
+            render.id = inst.definitionId;
+            render.name = info.has_value() ? info->name : inst.definitionId;
+            render.description = info.has_value() ? info->description : "";
+            if (info.has_value() && !info->ownerCharacterId.empty()) {
+                render.ownerCharacterId = info->ownerCharacterId;
+            } else if (inst.definitionId == "strike" || inst.definitionId == "defend") {
+                render.ownerCharacterId = local_player->characterId;
+            } else {
+                render.ownerCharacterId = "";
+            }
+            render.cost = info.has_value() ? info->cost : 0;
+            render.type = info.has_value() ? info->type : battle::CardType::Skill;
+            render.isRare = info.has_value() && info->isRare;
+            render.exhaust = info.has_value() && info->exhaust;
+            render.affordable = true;
+
+            auto* card_node = theme::createSpireCardNode(render, kCardScale);
+            const int col = static_cast<int>(i % kCols);
+            const int row = static_cast<int>(i / kCols);
+            const float x = 112.0f + static_cast<float>(col) * kCellW;
+            const float y = inner_h - 144.0f - static_cast<float>(row) * kCellH;
+            card_node->setPosition(cocos2d::Vec2(x, y));
+            scroll->addChild(card_node);
+        }
+        pile_overlay_layer_->addChild(scroll, 2);
+    }
+
+    auto* close_btn = theme::createActionButton(
+        "返回战斗", cocos2d::Size(196.0f, 46.0f), theme::kCrimsonFill, theme::kGoldBorder,
+        theme::kTextPrimary, 19.0f, [this]() { openPileModal(PileModal::None); });
+    close_btn->setPosition(cocos2d::Vec2(cx, origin.y + 44.0f));
+    pile_overlay_layer_->addChild(close_btn, 3);
 }
 
 void BattleScene::rebuildFinishOverlay() {

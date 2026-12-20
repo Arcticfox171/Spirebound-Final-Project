@@ -33,6 +33,13 @@ public:
     void onExit() override;
 
 private:
+    enum class PileModal {
+        None,
+        DrawPile,
+        DiscardPile,
+        ExhaustPile
+    };
+
     void buildStaticLayout();
     void refreshAll();
     void rebuildTopHud();
@@ -40,7 +47,9 @@ private:
     void rebuildEnemies();
     void rebuildHandAndControls();
     void rebuildBattleLog();
+    void rebuildPileOverlay();
     void rebuildFinishOverlay();
+    void openPileModal(PileModal modal);
 
     void playEventEffects(const std::vector<battle::BattleEvent>& events);
     void spawnFloatingText(const cocos2d::Vec2& pos,
@@ -68,6 +77,7 @@ private:
     std::optional<battle::EntityId> selected_enemy_id_ = std::nullopt;
     bool log_visible_ = true;
     bool finish_callback_invoked_ = false;
+    PileModal active_pile_modal_ = PileModal::None;
 
     std::unordered_map<battle::EntityId, cocos2d::Vec2> unit_positions_;
     std::unordered_map<battle::EntityId, cocos2d::Node*> unit_sprites_;
@@ -78,6 +88,7 @@ private:
     cocos2d::Node* hand_layer_ = nullptr;
     cocos2d::Node* fx_layer_ = nullptr;
     cocos2d::Node* log_panel_root_ = nullptr;
+    cocos2d::Node* pile_overlay_layer_ = nullptr;
     cocos2d::Node* overlay_layer_ = nullptr;
     cocos2d::Label* feedback_label_ = nullptr;
     cocos2d::ui::ScrollView* log_scroll_ = nullptr;
