@@ -26,10 +26,10 @@ void checkId(std::set<std::string>& ids, const std::string& id) {
 
 }  // namespace
 
-// 加载四类内置配置，并统一校验数值合法性与跨表 ID 引用
+// 加载四类内置配置（含升级牌），并统一校验数值合法性与配置间 ID 引用
 GameplayData::GameplayData()
-    : characters_(createCharacters()), cards_(createCards()),
-      enemies_(createEnemies()), relics_(createRelics()) {
+    : characters_(createCharacters()), cards_(createCards()), enemies_(createEnemies()),
+      relics_(createRelics()), upgradedCards_(createCards(true)) {
     // 分别记录四类对象的 ID 集合（不同类别之间允许同名 ID）
     std::set<std::string> heroes, cards, enemies, relics;
 
@@ -51,11 +51,12 @@ GameplayData::GameplayData()
         }
     }
 
-    // 校验卡牌规则、费用及所属角色
+    // 校验卡牌及其升级版的规则、费用与所属角色
     for (const auto& card : cards_) {
         checkId(cards, card.id);
         const bool unknown_owner = !card.characterId.empty() && !heroes.count(card.characterId);
-        if (!card.rule || card.cost < 0 || unknown_owner) {
+        const auto* plus = findCard(card.id + "+");
+        if (!card.rule || card.cost < 0 || unknown_owner || !plus || !plus->rule || plus->cost < 0) {
             throw std::logic_error("Invalid card: " + card.id);
         }
     }
@@ -65,22 +66,22 @@ GameplayData::GameplayData()
         checkId(enemies, enemy->id());
     }
 
-    // 校验遗物 ID 及出牌类遗物关联的卡牌
+    // 校验遗物 ID 唯一性与效果数值为正
     for (const auto& relic : relics_) {
         checkId(relics, relic.id);
-        if (relic.trigger == Relic::Trigger::CardPlayed && !cards.count(relic.requiredCard)) {
-            throw std::logic_error("Unknown relic card: " + relic.requiredCard);
+        if (relic.effect.amount <= 0) {
+            throw std::logic_error("Invalid relic: " + relic.id);
         }
     }
 }
 
-// 按 ID 查找各类配置，未找到返回 nullptr
+// 按 ID 查找各类配置，未找到返回 nullptr（卡牌支持带 "+" 后缀查询升级版）
 const Character* GameplayData::findCharacter(const std::string& id) const {
     return findById(characters_, id);
 }
 
 const CardSpec* GameplayData::findCard(const std::string& id) const {
-    return findById(cards_, id);
+    return findById(!id.empty() && id.back() == '+' ? upgradedCards_ : cards_, id);
 }
 
 const Relic* GameplayData::findRelic(const std::string& id) const {
@@ -114,7 +115,7 @@ std::vector<std::string> GameplayData::rewardCards(
 // 筛选可作为公共奖励的遗物 ID（排除已装备遗物及所有角色的初始遗物）
 std::vector<std::string> GameplayData::availableRelics(
     const std::vector<std::string>& equipped) const {
-    // 收集需排除的遗物：玩家已装备的遗物 + 所有角色的专属初始遗物
+    // 收集需排除的遗物：玩家已装备遗物 + 所有角色的专属初始遗物
     std::set<std::string> excluded(equipped.begin(), equipped.end());
     for (const auto& hero : characters_) {
         excluded.insert(hero.starterRelic);
