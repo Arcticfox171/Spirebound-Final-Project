@@ -1,7 +1,12 @@
 #include "ui/MainMenuScene.h"
 
 #include "battle/BattleEngine.h"
+#include "content/GameplayData.h"
+#include "ui/CharacterSelectScene.h"
+#include "ui/MultiplayerEntry.h"
+#include "ui/UiTheme.h"
 
+#include <memory>
 #include <type_traits>
 
 namespace ui {
@@ -11,14 +16,27 @@ namespace {
 static_assert(std::is_default_constructible_v<battle::BattleState>,
               "BattleState must remain default constructible.");
 
-constexpr const char* kUiFont = "Microsoft YaHei";
+cocos2d::Node* createStsMenuOption(const std::string& label_text,
+                                   const cocos2d::Color3B& color,
+                                   std::function<void()> on_click) {
+    const cocos2d::Size hit_size(340.0f, 52.0f);
+    auto* row = cocos2d::Node::create();
 
-cocos2d::MenuItem* createMenuButton(const std::string& text,
-                                    const cocos2d::Color3B& color,
-                                    const cocos2d::ccMenuCallback& callback) {
-    auto* label = cocos2d::Label::createWithSystemFont(text, kUiFont, 30.0f);
-    label->setColor(color);
-    return cocos2d::MenuItemLabel::create(label, callback);
+    auto* bar = theme::createBoxNode(hit_size, cocos2d::Color4F(0.06f, 0.08f, 0.12f, 0.62f),
+                                     cocos2d::Color4F(0.76f, 0.62f, 0.30f, 0.55f));
+    row->addChild(bar);
+
+    auto* arrow = theme::createStyledLabel("▸", 24.0f, theme::kTextGold, true);
+    arrow->setPosition(cocos2d::Vec2(-142.0f, 0.0f));
+    row->addChild(arrow);
+
+    auto* text = theme::createStyledLabel(label_text, 26.0f, color, true);
+    text->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
+    text->setPosition(cocos2d::Vec2(-116.0f, 0.0f));
+    row->addChild(text);
+
+    theme::attachCenteredClickHandler(row, hit_size, std::move(on_click));
+    return row;
 }
 
 }  // namespace
@@ -34,58 +52,82 @@ bool MainMenuScene::init() {
 
     const auto visible_size = cocos2d::Director::getInstance()->getVisibleSize();
     const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
-    const float center_x = origin.x + visible_size.width * 0.5f;
-    const float center_y = origin.y + visible_size.height * 0.5f;
 
-    auto* background = cocos2d::LayerColor::create(cocos2d::Color4B(20, 24, 36, 255));
-    addChild(background, -1);
+    addChild(cocos2d::LayerColor::create(theme::kBgDark), -3);
+    if (auto* bg = theme::createFullScreenBg("art/bg_main_menu.png", visible_size, origin)) {
+        addChild(bg, -2);
+    }
 
-    auto* title_label =
-        cocos2d::Label::createWithSystemFont("SPIREBOUND", kUiFont, 64.0f);
-    title_label->setPosition(cocos2d::Vec2(center_x, origin.y + visible_size.height * 0.74f));
-    title_label->setColor(cocos2d::Color3B(236, 206, 134));
-    addChild(title_label);
+    // Subtle dark gradient scrim on the left side for Slay-the-Spire menu readability
+    auto* left_scrim = cocos2d::LayerGradient::create(
+        cocos2d::Color4B(8, 12, 20, 200), cocos2d::Color4B(8, 12, 20, 0),
+        cocos2d::Vec2(1.0f, 0.0f));
+    left_scrim->setContentSize(cocos2d::Size(visible_size.width * 0.55f, visible_size.height));
+    left_scrim->setPosition(origin);
+    addChild(left_scrim, -1);
 
-    auto* subtitle_label = cocos2d::Label::createWithSystemFont(
-        "卡组构筑冒险 · Cocos2d-x v4 工程骨架", kUiFont, 22.0f);
+    // Classic StS grand bronze-gold spire logo in upper-left/center-left
+    auto* title_label = theme::createStyledLabel("SPIREBOUND", 72.0f, theme::kTextGold, true);
+    title_label->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
+    title_label->setPosition(
+        cocos2d::Vec2(origin.x + 86.0f, origin.y + visible_size.height - 148.0f));
+    addChild(title_label, 2);
+
+    auto* sub_bar = cocos2d::DrawNode::create();
+    sub_bar->drawLine(
+        cocos2d::Vec2(origin.x + 88.0f, origin.y + visible_size.height - 192.0f),
+        cocos2d::Vec2(origin.x + 510.0f, origin.y + visible_size.height - 192.0f),
+        theme::kGoldBorder);
+    addChild(sub_bar, 2);
+
+    auto* subtitle_label = theme::createStyledLabel(
+        "杀戮尖塔风格 · 联机卡组构筑冒险", 22.0f, theme::kTextPrimary, true);
+    subtitle_label->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
     subtitle_label->setPosition(
-        cocos2d::Vec2(center_x, origin.y + visible_size.height * 0.64f));
-    subtitle_label->setColor(cocos2d::Color3B(176, 186, 206));
-    addChild(subtitle_label);
+        cocos2d::Vec2(origin.x + 88.0f, origin.y + visible_size.height - 222.0f));
+    addChild(subtitle_label, 2);
 
-    auto* single_player_item = createMenuButton(
-        "单机冒险", cocos2d::Color3B(240, 244, 252), [this](cocos2d::Ref*) {
-            setStatusMessage("单机冒险界面开发中（后续将跳转至角色选择界面）。");
-        });
+    // Classic Slay the Spire bottom-left vertical menu list!
+    const float menu_x = origin.x + 256.0f;
 
-    auto* multiplayer_item = createMenuButton(
-        "双人联机（预留入口）", cocos2d::Color3B(148, 210, 255),
-        [this](cocos2d::Ref*) {
-            setStatusMessage("双人联机房间入口已预留，待成员 D 接入。");
-        });
+    auto* single_btn = createStsMenuOption("开始游戏（单机冒险）", theme::kTextGold, []() {
+        auto data = std::make_shared<content::GameplayData>();
+        cocos2d::Director::getInstance()->replaceScene(
+            CharacterSelectScene::createScene(std::move(data)));
+    });
+    single_btn->setPosition(cocos2d::Vec2(menu_x, origin.y + 306.0f));
+    addChild(single_btn, 3);
 
-    auto* exit_item = createMenuButton(
-        "退出游戏", cocos2d::Color3B(235, 138, 138), [](cocos2d::Ref*) {
-            cocos2d::Director::getInstance()->end();
-        });
+    const std::string coop_label =
+        MultiplayerEntry::isAvailable() ? "双人联机合作" : "双人联机（待接入）";
+    auto* coop_btn = createStsMenuOption(coop_label, theme::kTextBlue, [this]() {
+        if (!MultiplayerEntry::launch()) {
+            setStatusMessage(
+                "联机模式入口已预留（ui::MultiplayerEntry），待成员 D 接入房间与同步功能。",
+                theme::kTextBlue);
+        }
+    });
+    coop_btn->setPosition(cocos2d::Vec2(menu_x, origin.y + 236.0f));
+    addChild(coop_btn, 3);
 
-    auto* menu = cocos2d::Menu::create(single_player_item, multiplayer_item, exit_item, nullptr);
-    menu->alignItemsVerticallyWithPadding(28.0f);
-    menu->setPosition(cocos2d::Vec2(center_x, center_y - 36.0f));
-    addChild(menu);
+    auto* exit_btn = createStsMenuOption("退出游戏", theme::kTextRed, []() {
+        cocos2d::Director::getInstance()->end();
+    });
+    exit_btn->setPosition(cocos2d::Vec2(menu_x, origin.y + 166.0f));
+    addChild(exit_btn, 3);
 
-    status_label_ = cocos2d::Label::createWithSystemFont(
-        "请选择游戏模式开始", kUiFont, 20.0f);
-    status_label_->setPosition(
-        cocos2d::Vec2(center_x, origin.y + visible_size.height * 0.14f));
-    status_label_->setColor(cocos2d::Color3B(188, 224, 188));
-    addChild(status_label_);
+    status_label_ = theme::createStyledLabel(
+        "点击「开始游戏」选择角色，挑战第一章灰烬尖塔", 16.5f, theme::kTextSecondary, true);
+    status_label_->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
+    status_label_->setPosition(cocos2d::Vec2(origin.x + 88.0f, origin.y + 72.0f));
+    addChild(status_label_, 3);
 
     return true;
 }
 
-void MainMenuScene::setStatusMessage(const std::string& message) {
+void MainMenuScene::setStatusMessage(const std::string& message, const cocos2d::Color3B& color) {
     if (status_label_ != nullptr) {
+        status_label_->setColor(color);
         status_label_->setString(message);
     }
 }
