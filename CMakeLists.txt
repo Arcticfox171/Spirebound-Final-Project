@@ -44,6 +44,9 @@ list(APPEND GAME_HEADER
     Classes/battle/BattleState.h
     Classes/battle/BattleTypes.h
     Classes/battle/ContentRegistry.h
+    Classes/battle/BattleResult.cpp
+    Classes/battle/ContentRegistry.cpp
+    Classes/battle/BattleEngine.cpp
 )
 
 # Game content module (Member B)
