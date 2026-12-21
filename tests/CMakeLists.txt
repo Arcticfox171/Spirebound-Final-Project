@@ -1,0 +1,39 @@
+cmake_minimum_required(VERSION 3.16)
+project(SpireboundTests LANGUAGES CXX)
+
+# Standalone tests can run without the Cocos SDK or a graphics context.
+enable_testing()
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
+add_library(battle_test_core STATIC
+    ../Classes/battle/BattleEngine.cpp
+    ../Classes/battle/BattleResult.cpp
+    ../Classes/battle/ContentRegistry.cpp
+    ../Classes/content/Card.cpp
+    ../Classes/content/Character.cpp
+    ../Classes/content/ContentRegistration.cpp
+    ../Classes/content/Enemy.cpp
+    ../Classes/content/GameplayData.cpp
+    ../Classes/content/Relic.cpp
+)
+target_include_directories(battle_test_core PUBLIC ../Classes)
+target_compile_features(battle_test_core PUBLIC cxx_std_17)
+
+add_executable(battle_engine_v2_tests battle_engine_v2_tests.cpp)
+add_executable(adventure_tests
+    adventure_tests.cpp
+    ../Classes/adventure/AdventureRun.cpp
+    ../Classes/ui/battle/LocalBattleSession.cpp
+)
+add_executable(battle_presentation_tests
+    battle_presentation_tests.cpp
+    ../Classes/ui/battle/BattlePresentation.cpp
+    ../Classes/ui/battle/LocalBattleSession.cpp
+)
+
+foreach(test_target IN ITEMS battle_engine_v2_tests battle_presentation_tests adventure_tests)
+    target_link_libraries(${test_target} PRIVATE battle_test_core)
+    add_test(NAME ${test_target} COMMAND ${test_target})
+endforeach()
