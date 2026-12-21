@@ -26,6 +26,9 @@ void pump(lan::Session& a, lan::Session& b, int ms = 60) {
 // Concurrent-turn battle stub returning round as actionEpoch().
 class SharedTurnBattle final : public lan::Battle {
 public:
+    bool overflowGuest = false;
+    bool emptyHost = false;
+
     std::string start(const std::array<lan::Player, 2>&) override {
         round_ = 1;
         enemyHp_ = 10;
@@ -60,6 +63,8 @@ public:
     std::uint64_t actionEpoch() const override { return finished() ? 0 : round_; }
 
     std::string viewFor(lan::Seat viewer) const override {
+        if (overflowGuest && viewer == lan::Seat::Guest) return std::string(lan::maxPayloadBytes + 1, 'x');
+        if (emptyHost && viewer == lan::Seat::Host) return {};
         return "r=" + std::to_string(round_) +
                " hp=" + std::to_string(enemyHp_) +
                " p=" + std::to_string(plays_[0]) + "," + std::to_string(plays_[1]) +
@@ -228,6 +233,14 @@ void testViewCodecAndBudget() {
     check(trimmedDst.recentEvents.back().sequence == 200, "trimming must preserve newest events");
     check(trimmedDst.latestEventSequence == 200, "latestEventSequence must remain intact");
 
+    View base = src;
+    base.recentEvents.clear();
+    const auto stateOnly = encodeView(base);
+    check(encodeView(src, stateOnly.size()) == stateOnly, "exact fit must retain all state");
+    check(encodeView(src, stateOnly.size() - 1).empty(), "must not truncate required state");
+    base.players[1].characterId.assign(lan::maxPayloadBytes, 'x');
+    check(encodeView(base).empty(), "oversized required state accepted");
+
     // Malformed view rejection.
     check(!decodeView("{bad json", dst), "malformed json accepted");
     check(!decodeView("{\"v\":999}", dst), "wrong version accepted");
@@ -308,6 +321,33 @@ void testConcurrentTurnSession() {
     check(host.startBattle(), "rematch start");
     pump(host, guest, 80);
     check(host.state().battleView.find("r=1 hp=10") != std::string::npos, "rematch reset state");
+    auto verifyRecovery = [&] {
+        pump(host, guest, 100);
+        check(host.state().revision == guest.state().revision, "lobby revisions differ");
+        for (auto* session : {&host, &guest}) {
+            const auto& state = session->state();
+            check(state.phase == lan::Phase::Lobby && state.battleView.empty(),
+                  "invalid snapshot must abort the match, keeping the connection");
+            check(!state.players[0].ready && !state.players[1].ready &&
+                      state.players[0].character == "warrior" && state.players[1].character == "mage",
+                  "recovery must preserve picks and clear ready flags");
+            check(session->takeNotice() == "invalid_battle_view", "missing view error");
+        }
+        check(host.setReady(true) && guest.setReady(true), "cannot ready after invalid view");
+        pump(host, guest, 80);
+    };
+    battle.overflowGuest = true;
+    check(guest.act("play 2 3"), "guest action should queue");
+    verifyRecovery();
+    battle.overflowGuest = false;
+    battle.emptyHost = true;
+    check(!host.startBattle(), "empty host view accepted");
+    verifyRecovery();
+    battle.emptyHost = false;
+    check(host.startBattle(), "cannot restart after invalid snapshots");
+    pump(host, guest, 100);
+    check(guest.state().phase == lan::Phase::Playing && guest.state().battleView == "r=1 hp=10 p=0,0 v=2",
+          "restart retained stale battle data");
     host.leave();
     guest.leave();
 }
@@ -320,7 +360,7 @@ int main() {
         testCommandCodec();
         testViewCodecAndBudget();
         testConcurrentTurnSession();
-        std::cout << "PASS lan protocol codec, budget trimming, and concurrent-turn epoch sync\n";
+        std::cout << "PASS codec, budget trimming, concurrent turns, invalid view recovery and restart\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL " << error.what() << "\n";

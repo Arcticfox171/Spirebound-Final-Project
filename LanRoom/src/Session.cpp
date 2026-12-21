@@ -139,14 +139,24 @@ struct Session::Impl {
         return false;
     }
 
+    void resetLobby() {
+        state.phase = Phase::Lobby;
+        state.battleView.clear();
+        for (auto& player : state.players) player.ready = false;
+    }
+
     bool publish() {
         std::string guestView;
+        bool invalidView = false;
         if (inBattle(state.phase)) {
             state.battleView = battle->viewFor(Seat::Host);
             guestView = battle->viewFor(Seat::Guest);
             if (!isValidPayload(state.battleView) || !isValidPayload(guestView)) {
-                disconnect("invalid_battle_view");
-                return false;
+                // The engine may already have committed the action. Never let
+                // either seat continue from a stale or partially encoded state.
+                resetLobby();
+                guestView.clear();
+                invalidView = true;
             }
         }
         ++state.revision;
@@ -163,7 +173,12 @@ struct Session::Impl {
             activeEpoch = 0;
             epochStartRevision = 0;
         }
-        return !joined || sendLine(encodeState(state, guestView));
+        if (joined && !sendLine(encodeState(state, guestView))) return false;
+        if (invalidView) {
+            if (joined && !sendLine("ERR invalid_battle_view")) return false;
+            return fail("invalid_battle_view");
+        }
+        return true;
     }
 
     // Both local and remote players enter here. The socket determines the seat.
@@ -391,11 +406,8 @@ bool Session::startBattle() {
 
 bool Session::returnToLobby() {
     if (!impl_->listener.valid()) return impl_->fail("host_only");
-    auto& state = impl_->state;
-    if (state.phase != Phase::Finished) return impl_->fail("not_finished");
-    state.phase = Phase::Lobby;
-    state.battleView.clear();
-    for (auto& player : state.players) player.ready = false;
+    if (impl_->state.phase != Phase::Finished) return impl_->fail("not_finished");
+    impl_->resetLobby();
     return impl_->publish();
 }
 
