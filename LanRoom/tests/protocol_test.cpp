@@ -1,0 +1,329 @@
+#include "lan/BattleProtocol.h"
+#include "lan/Session.h"
+
+#include <chrono>
+#include <cstdint>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+namespace {
+
+void check(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+void pump(lan::Session& a, lan::Session& b, int ms = 60) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    do {
+        a.poll();
+        b.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } while (std::chrono::steady_clock::now() < until);
+}
+
+// Concurrent-turn battle stub returning round as actionEpoch().
+class SharedTurnBattle final : public lan::Battle {
+public:
+    std::string start(const std::array<lan::Player, 2>&) override {
+        round_ = 1;
+        enemyHp_ = 10;
+        ended_[0] = ended_[1] = false;
+        plays_[0] = plays_[1] = 0;
+        return {};
+    }
+
+    std::string act(lan::Seat actor, const std::string& command) override {
+        if (finished()) return lan::battle_wire::error::kBattleAlreadyFinished;
+        const int idx = actor == lan::Seat::Host ? 0 : 1;
+        if (ended_[idx]) return lan::battle_wire::error::kTurnAlreadyEnded;
+
+        lan::battle_wire::Command parsed;
+        if (!lan::battle_wire::decodeCommand(command, parsed)) return "bad_action";
+        if (parsed.kind == lan::battle_wire::CommandKind::EndTurn) {
+            ended_[idx] = true;
+            if (ended_[0] && ended_[1]) {
+                ended_[0] = ended_[1] = false;
+                ++round_;
+            }
+            return {};
+        }
+        if (parsed.cardInstanceId == 999) return "invalid description with spaces";
+        ++plays_[idx];
+        enemyHp_ = enemyHp_ > 2 ? enemyHp_ - 2 : 0;
+        return {};
+    }
+
+    bool finished() const override { return enemyHp_ == 0; }
+
+    std::uint64_t actionEpoch() const override { return finished() ? 0 : round_; }
+
+    std::string viewFor(lan::Seat viewer) const override {
+        return "r=" + std::to_string(round_) +
+               " hp=" + std::to_string(enemyHp_) +
+               " p=" + std::to_string(plays_[0]) + "," + std::to_string(plays_[1]) +
+               " v=" + (viewer == lan::Seat::Host ? "1" : "2");
+    }
+
+private:
+    std::uint64_t round_ = 0;
+    int enemyHp_ = 10;
+    bool ended_[2] = {false, false};
+    int plays_[2] = {0, 0};
+};
+
+void testHelpers() {
+    check(lan::isValidId("warrior_1.a-b"), "valid id rejected");
+    check(!lan::isValidId(""), "empty id accepted");
+    check(!lan::isValidId("-"), "dash id accepted");
+    check(!lan::isValidId("bad id"), "space id accepted");
+    check(!lan::isValidId(std::string(49, 'a')), "long id accepted");
+
+    check(lan::isValidPayload("ok"), "valid payload rejected");
+    check(!lan::isValidPayload(""), "empty payload accepted");
+    check(!lan::isValidPayload("a\nb"), "newline payload accepted");
+    check(!lan::isValidPayload("a\rb"), "cr payload accepted");
+    check(!lan::isValidPayload(std::string(lan::maxPayloadBytes + 1, 'x')), "oversized payload accepted");
+    check(lan::isValidPayload(std::string(lan::maxPayloadBytes, 'x')), "max payload rejected");
+}
+
+void testCommandCodec() {
+    using namespace lan::battle_wire;
+    Command cmd;
+
+    check(encodeCommand(Command{CommandKind::EndTurn, 0, std::nullopt}) == "end", "encode end");
+    check(decodeCommand("end", cmd) && cmd.kind == CommandKind::EndTurn, "decode end");
+
+    check(encodeCommand(Command{CommandKind::PlayCard, 42, std::nullopt}) == "play 42", "encode untargeted");
+    check(decodeCommand("play 42", cmd) && cmd.kind == CommandKind::PlayCard &&
+              cmd.cardInstanceId == 42 && !cmd.targetId.has_value(),
+          "decode untargeted");
+
+    check(encodeCommand(Command{CommandKind::PlayCard, 108, 3u}) == "play 108 3", "encode targeted");
+    check(decodeCommand("play 108 3", cmd) && cmd.kind == CommandKind::PlayCard &&
+              cmd.cardInstanceId == 108 && cmd.targetId == 3u,
+          "decode targeted");
+
+    check(encodeCommand(Command{CommandKind::PlayCard, 0, std::nullopt}).empty(), "zero card rejected");
+    check(encodeCommand(Command{CommandKind::PlayCard, 1, 0u}).empty(), "zero target rejected");
+
+    check(!decodeCommand("", cmd), "empty command");
+    check(!decodeCommand("play 0", cmd), "zero card decode");
+    check(!decodeCommand("play 5 0", cmd), "zero target decode");
+    check(!decodeCommand("play  5", cmd), "double space decode");
+    check(!decodeCommand("play 5 3 extra", cmd), "extra token decode");
+    check(!decodeCommand("play -1", cmd), "negative card decode");
+    check(!decodeCommand("end ", cmd), "trailing space decode");
+}
+
+void testViewCodecAndBudget() {
+    using namespace lan::battle_wire;
+
+    View src;
+    src.round = 2;
+    src.battleRevision = 7;
+    src.phase = Phase::PlayerTurn;
+    src.outcome = Outcome::Undecided;
+    src.viewerPlayerId = 2;
+    src.rules = RulesView{3, 5, 10};
+
+    PlayerView p1;
+    p1.unit = UnitView{1, 38, 42, 6, 2, 50};
+    p1.characterId = "iron_guard";
+    p1.energy = 1;
+    p1.turnEnded = true;
+    p1.relics = {"relic_start", "relic_end"};
+    p1.drawPileCount = 4;
+    p1.handCount = 3;
+    p1.discardPile = {{11, "strike"}};
+
+    PlayerView p2;
+    p2.unit = UnitView{2, 40, 40, 0, 0, 0};
+    p2.characterId = "venom_mage";
+    p2.energy = 3;
+    p2.turnEnded = false;
+    p2.drawPileCount = 5;
+    p2.handCount = 2;
+    p2.hand = {{21, "poison_dart"}, {22, "quote\"slash\\line\n汉字"}};
+    p2.exhaustPile = {{23, "burst"}};
+    src.players = {p1, p2};
+
+    EnemyView e1;
+    e1.unit = UnitView{3, 55, 80, 4, 3, 0};
+    e1.definitionId = "boss_slime";
+    e1.intent = EnemyIntentView{"heavy_slam", EnemyIntentType::Attack, {1, 2}, 12};
+    src.enemies = {e1};
+
+    EventView ev1;
+    ev1.sequence = 10;
+    ev1.revision = 6;
+    ev1.round = 2;
+    ev1.kind = EventKind::DamageDealt;
+    ev1.sourceId = 1;
+    ev1.sourceCardInstanceId = 11;
+    ev1.unitId = 3;
+    ev1.v1 = 8;
+    ev1.v2 = 3;
+    ev1.v3 = 5;
+
+    EventView ev2;
+    ev2.sequence = 11;
+    ev2.revision = 7;
+    ev2.round = 2;
+    ev2.kind = EventKind::EnemyIntentChanged;
+    ev2.unitId = 3;
+    ev2.intent = e1.intent;
+
+    src.latestEventSequence = 11;
+    src.recentEvents = {ev1, ev2};
+
+    const std::string wire = encodeView(src);
+    check(lan::isValidPayload(wire), "encoded view must be valid single-line payload");
+
+    View dst;
+    check(decodeView(wire, dst), "decodeView failed");
+    check(dst.round == 2 && dst.battleRevision == 7, "round/rev mismatch");
+    check(dst.phase == Phase::PlayerTurn && dst.viewerPlayerId == 2, "phase/viewer mismatch");
+    check(dst.players.size() == 2 && dst.players[0].hand.empty() && dst.players[0].handCount == 3,
+          "ally hand privacy mismatch");
+    check(dst.players[1].hand.size() == 2 &&
+              dst.players[1].hand[1].definitionId == "quote\"slash\\line\n汉字",
+          "string escaping / UTF-8 roundtrip mismatch");
+    check(dst.enemies.size() == 1 && dst.enemies[0].intent.has_value() &&
+              dst.enemies[0].intent->amount == 12 &&
+              dst.enemies[0].intent->targetIds.size() == 2,
+          "enemy intent mismatch");
+    check(dst.latestEventSequence == 11 && dst.recentEvents.size() == 2, "events count mismatch");
+    check(dst.recentEvents[0].v1 == 8 && dst.recentEvents[0].v2 == 3 && dst.recentEvents[0].v3 == 5,
+          "damage event fields mismatch");
+    check(dst.recentEvents[1].intent.has_value() && dst.recentEvents[1].intent->actionId == "heavy_slam",
+          "intent event mismatch");
+
+    // Verify automatic trimming of oldest events when approaching payload budget.
+    View large = src;
+    large.recentEvents.clear();
+    for (std::uint64_t seq = 1; seq <= 200; ++seq) {
+        EventView ev;
+        ev.sequence = seq;
+        ev.revision = seq;
+        ev.round = 2;
+        ev.kind = EventKind::RelicTriggered;
+        ev.unitId = 1;
+        ev.text = "relic_long_identifier_" + std::to_string(seq);
+        ev.count = seq;
+        large.recentEvents.push_back(std::move(ev));
+    }
+    large.latestEventSequence = 200;
+
+    constexpr std::size_t kSmallBudget = 1200;
+    const std::string trimmedWire = encodeView(large, kSmallBudget);
+    check(!trimmedWire.empty() && trimmedWire.size() <= kSmallBudget, "budget trimming failed");
+    check(lan::isValidPayload(trimmedWire), "trimmed wire invalid payload");
+
+    View trimmedDst;
+    check(decodeView(trimmedWire, trimmedDst), "trimmed decode failed");
+    check(!trimmedDst.recentEvents.empty() && trimmedDst.recentEvents.size() < 200,
+          "expected partial trimmed event window");
+    check(trimmedDst.recentEvents.back().sequence == 200, "trimming must preserve newest events");
+    check(trimmedDst.latestEventSequence == 200, "latestEventSequence must remain intact");
+
+    // Malformed view rejection.
+    check(!decodeView("{bad json", dst), "malformed json accepted");
+    check(!decodeView("{\"v\":999}", dst), "wrong version accepted");
+}
+
+void testConcurrentTurnSession() {
+    lan::Config cfg{"battle-1", {"warrior", "mage"}};
+    SharedTurnBattle battle;
+    lan::Session host(cfg);
+    lan::Session guest(cfg);
+
+    check(!host.isHost() && !guest.isHost(), "offline sessions should not be host");
+    check(host.host(0, battle), "host listen failed");
+    check(host.isHost(), "host.isHost() should be true");
+    check(guest.join("127.0.0.1", host.port()), "guest join failed");
+    check(!guest.isHost(), "guest.isHost() should be false");
+    pump(host, guest, 120);
+
+    check(host.state().phase == lan::Phase::Lobby && guest.state().phase == lan::Phase::Lobby,
+          "failed to enter lobby");
+    check(host.selectCharacter("warrior"), "host pick");
+    check(guest.selectCharacter("mage"), "guest pick");
+    pump(host, guest, 80);
+    check(host.setReady(true), "host ready");
+    check(guest.setReady(true), "guest ready");
+    pump(host, guest, 80);
+    check(host.startBattle(), "host startBattle");
+    pump(host, guest, 80);
+    check(host.state().phase == lan::Phase::Playing && guest.state().phase == lan::Phase::Playing,
+          "failed to start battle");
+
+    // Both saw the initial round-1 revision. Host acts immediately (advancing revision)
+    // WITHOUT polling guest yet; then guest submits based on the older round-1 revision.
+    const auto round1StartRev = guest.state().revision;
+    check(host.act("play 1 3"), "host concurrent play failed");
+    check(host.state().revision == round1StartRev + 1, "host revision did not advance");
+    // Guest has not polled host's update yet, so guest.act sends ACT <round1StartRev>.
+    check(guest.state().revision == round1StartRev, "guest should still be on older revision");
+    check(guest.act("play 2 3"), "guest queue concurrent play failed");
+    pump(host, guest, 100);
+
+    check(guest.takeNotice().empty(), "concurrent action in same round must not be rejected");
+    check(host.state().battleView.find("p=1,1") != std::string::npos,
+          "both host and guest concurrent plays should be applied");
+    check(guest.state().battleView.find("p=1,1") != std::string::npos,
+          "guest view did not sync concurrent plays");
+
+    // Host rejects invalid error message with spaces -> normalized to "rejected" on host too.
+    check(!host.act("play 999 3"), "invalid play should fail");
+    check(host.takeNotice() == "rejected", "host error code should normalize to validId");
+
+    // Advance from round 1 -> round 2: guest ends turn first, then host ends turn.
+    check(guest.act("end"), "guest end turn");
+    pump(host, guest, 80);
+    check(host.state().battleView.find("r=1") != std::string::npos, "still round 1 before host ends");
+    // Guest has NOT polled after host ends turn; guest tries to act with round-1 revision.
+    check(host.act("end"), "host end turn advances to round 2");
+    check(host.state().battleView.find("r=2") != std::string::npos, "expected round 2");
+    check(guest.state().battleView.find("r=1") != std::string::npos, "guest still on round 1");
+    check(guest.act("play 2 3"), "guest sends stale round-1 action");
+    pump(host, guest, 100);
+
+    check(guest.takeNotice() == "stale_action", "cross-round action must be rejected as stale_action");
+    check(host.state().battleView.find("p=1,1") != std::string::npos,
+          "stale cross-round action must not mutate battle");
+
+    // Finish match, return to lobby, and verify rematch resets epoch cleanly.
+    check(host.act("play 1 3"), "hit 3");
+    check(host.act("play 1 3"), "hit 4");
+    check(host.act("play 1 3"), "hit 5 -> win");
+    pump(host, guest, 100);
+    check(host.state().phase == lan::Phase::Finished && guest.state().phase == lan::Phase::Finished,
+          "match should finish");
+    check(host.returnToLobby(), "returnToLobby");
+    pump(host, guest, 80);
+    check(host.setReady(true) && guest.setReady(true), "rematch ready");
+    pump(host, guest, 80);
+    check(host.startBattle(), "rematch start");
+    pump(host, guest, 80);
+    check(host.state().battleView.find("r=1 hp=10") != std::string::npos, "rematch reset state");
+    host.leave();
+    guest.leave();
+}
+
+}  // namespace
+
+int main() {
+    try {
+        testHelpers();
+        testCommandCodec();
+        testViewCodecAndBudget();
+        testConcurrentTurnSession();
+        std::cout << "PASS lan protocol codec, budget trimming, and concurrent-turn epoch sync\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "FAIL " << error.what() << "\n";
+        return 1;
+    }
+}

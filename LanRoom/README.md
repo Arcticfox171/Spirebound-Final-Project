@@ -88,15 +88,16 @@ Windows x64 解压后进入 `LanRoom`，在此目录打开两个 PowerShell 窗�
 
 ```powershell
 .\build-windows.cmd
+.\build\lan_protocol_test.exe
 python tests\loopback.py build\lan_demo.exe
 ```
 
-**Ubuntu / WSL2**。使用支持 C++14 的编译器、CMake 3.12 以上。Python 3.8 以上仅用于测试。建议在 Linux 文件系统里使用独立的构建目录。
+**Ubuntu / WSL2**。使用支持 C++17 的编译器、CMake 3.12 以上。Python 3.8 以上仅用于测试。建议在 Linux 文件系统里使用独立的构建目录。
 
 ```bash
 cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release
 cmake --build build-linux -j 4
-python3 tests/loopback.py build-linux/lan_demo
+(cd build-linux && ctest --output-on-failure)
 ./build-linux/lan_demo host
 # 另一个终端在同一目录执行
 ./build-linux/lan_demo join 127.0.0.1
@@ -125,7 +126,9 @@ target_link_libraries(YourGame PRIVATE lan_room)
 
 - **界面**。由跨场景的联机会话对象持有 `lan::Session`。在游戏线程的每帧更新里调用 `poll()`，比较 `state().phase` 和 `state().revision` 决定是否刷新，另读 `takeNotice()` 取出最后一条未读提示。切换场景时继续轮询。生命周期结束调用 `leave()`。获取的快照引用会随会话变化，跨帧保存时按值复制。
 - **按钮**。建房调用 `host(port, battle)`，加入调用 `join(ip, port)`。其他操作为 `selectCharacter(id)`、`setReady(bool)`、房主的 `startBattle()` 和双方的 `act(command)`。加入为异步操作，进入 lobby 才表示成功。客户端方法返回 true 只确认请求已排队，等房主快照刷新界面。操作被拒绝时单独显示提示。
-- **战斗引擎**。房主侧写一个继承 `lan::Battle` 的适配器，生命周期覆盖整个房主会话。把 `start`、`act`、`finished`、`viewFor` 映射到队友的初始化、操作、结束判定和按玩家生成视图的接口。每次 start 必须重新初始化。非法操作返回简短错误码，保持引擎状态不变。网络层按连接确定操作者，战斗引擎校验出牌者、目标、费用和回合。若双方可以同时行动，需和引擎同学再确认旧版本操作的处理方式。
+- **战斗引擎**。房主目标需要包含 `Classes/` 并链接小组战斗引擎实现。仅有 #1 的声明头文件时可以做编译检查和模拟测试。使用 `lan/BattleEngineAdapter.h` 中的 `lan::BattleEngineAdapter`，传入内容注册表和 `BattleAdapterOptions`。用 `buildConfig` 回调按房主、队友顺序构造配置，可调用 `makeDefaultCoopConfig`。适配器要在房主会话期间保持有效，每次开战都会创建新引擎。种子 0 默认固定，仅在明确需要时设置 `randomizeZeroSeed = true`。
+- **战斗界面**。正式接口使用 `lan/BattleProtocol.h`。从 `state().battleView` 调用 `lan::battle_wire::decodeView`，按 `viewerPlayerId` 找到自己的手牌。队友默认只显示手牌数量。用 `encodeCommand` 编码 `play <手牌实例ID> [目标单位ID]` 或 `end` 后交给 `act`。玩家身份由连接确定。房间版本用于提交操作，战斗版本只用于战斗展示。正式接口、命令行样例和雾海引灯各用独立内容版本，后两者仍使用各自的演示规则。
+- **共同回合**。适配器以当前玩家回合号作为 `actionEpoch()`。两端同一回合发出的操作可以依次交给引擎校验。跨回合、跨局或超前版本返回 `stale_action`。默认返回 0 的轮流行动游戏仍要求版本完全一致。
 - **内容**。用小组稳定角色 ID 列表和内容版本初始化 `lan::Config`。演示值见 `demo/PracticeBattle.h`。ID、版本、错误码使用 1 至 48 位英数字、下划线、点或短横线，单独的短横线保留给空角色。配置和协议发生不兼容变更时更新版本。
 
 ## 协议与边界

@@ -12,16 +12,8 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using net::Status;
 
-bool validId(const std::string& id) {
-    return !id.empty() && id.size() <= 48 && id != "-" &&
-           id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
-               == std::string::npos;
-}
-
-bool validPayload(const std::string& data) {
-    return !data.empty() && data.size() <= net::maxLine - 256 &&
-           data.find_first_of("\n\r\0", 0, 3) == std::string::npos;
-}
+static_assert(maxPayloadBytes == net::maxLine - 256,
+              "lan::maxPayloadBytes must match net::maxLine - 256");
 
 bool parseRevision(const std::string& token, std::uint64_t& value) {
     if (token.empty()) return false;
@@ -62,6 +54,17 @@ const char* phaseName(Phase phase) {
     return "unknown";
 }
 
+bool isValidId(const std::string& id) {
+    return !id.empty() && id.size() <= 48 && id != "-" &&
+           id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
+               == std::string::npos;
+}
+
+bool isValidPayload(const std::string& data) {
+    return !data.empty() && data.size() <= maxPayloadBytes &&
+           data.find_first_of("\n\r\0", 0, 3) == std::string::npos;
+}
+
 struct Session::Impl {
     Config config;
     net::Socket listener;
@@ -72,6 +75,8 @@ struct Session::Impl {
     std::uint16_t port = 0;
     Battle* battle = nullptr;  // Non-owning, host only.
     Snapshot state;
+    std::uint64_t activeEpoch = 0;
+    std::uint64_t epochStartRevision = 0;
     std::string notice;
     bool connecting = false;
     bool joined = false;
@@ -91,8 +96,8 @@ struct Session::Impl {
     }
 
     bool usable() const {
-        return validId(config.contentVersion) && !config.characters.empty() &&
-               std::all_of(config.characters.begin(), config.characters.end(), validId);
+        return isValidId(config.contentVersion) && !config.characters.empty() &&
+               std::all_of(config.characters.begin(), config.characters.end(), isValidId);
     }
 
     void reset() {
@@ -103,6 +108,8 @@ struct Session::Impl {
         battle = nullptr;
         port = 0;
         state = Snapshot{};
+        activeEpoch = 0;
+        epochStartRevision = 0;
         joined = connecting = false;
         notice.clear();
     }
@@ -117,6 +124,8 @@ struct Session::Impl {
                 state.players[0].ready = false;
                 state.phase = Phase::Waiting;
                 state.battleView.clear();
+                activeEpoch = 0;
+                epochStartRevision = 0;
                 ++state.revision;
             }
             joined = false;
@@ -135,20 +144,34 @@ struct Session::Impl {
         if (inBattle(state.phase)) {
             state.battleView = battle->viewFor(Seat::Host);
             guestView = battle->viewFor(Seat::Guest);
-            if (!validPayload(state.battleView) || !validPayload(guestView)) {
+            if (!isValidPayload(state.battleView) || !isValidPayload(guestView)) {
                 disconnect("invalid_battle_view");
                 return false;
             }
         }
         ++state.revision;
+        if (state.phase == Phase::Playing && battle != nullptr) {
+            const auto epoch = battle->actionEpoch();
+            if (epoch == 0) {
+                activeEpoch = 0;
+                epochStartRevision = state.revision;
+            } else if (epoch != activeEpoch || epochStartRevision == 0) {
+                activeEpoch = epoch;
+                epochStartRevision = state.revision;
+            }
+        } else {
+            activeEpoch = 0;
+            epochStartRevision = 0;
+        }
         return !joined || sendLine(encodeState(state, guestView));
     }
 
     // Both local and remote players enter here. The socket determines the seat.
     bool apply(Seat seat, const std::string& command) {
         auto reject = [&](const std::string& reason) {
-            if (seat == Seat::Guest) sendLine("ERR " + (validId(reason) ? reason : "rejected"));
-            else fail(reason);
+            const std::string code = isValidId(reason) ? reason : "rejected";
+            if (seat == Seat::Guest) sendLine("ERR " + code);
+            else fail(code);
             return false;
         };
         auto& player = state.players[seat == Seat::Host ? 0 : 1];
@@ -158,8 +181,9 @@ struct Session::Impl {
             std::uint64_t revision;
             if (split == std::string::npos ||
                 !parseRevision(command.substr(4, split - 4), revision) ||
-                !validPayload(command.substr(split + 1))) return reject("bad_action");
-            if (revision != state.revision) return reject("stale_action");
+                !isValidPayload(command.substr(split + 1))) return reject("bad_action");
+            if (revision < epochStartRevision || revision > state.revision)
+                return reject("stale_action");
             const auto error = battle->act(seat, command.substr(split + 1));
             if (!error.empty()) return reject(error);
             if (battle->finished()) state.phase = Phase::Finished;
@@ -169,6 +193,8 @@ struct Session::Impl {
                 return reject("not_ready");
             const auto error = battle->start(state.players);
             if (!error.empty()) return reject(error);
+            activeEpoch = 0;
+            epochStartRevision = 0;
             state.phase = battle->finished() ? Phase::Finished : Phase::Playing;
         } else {
             if (inBattle(state.phase)) return reject("room_locked");
@@ -218,7 +244,7 @@ struct Session::Impl {
         }
         if (inBattle(next.phase)) {
             if (stream.get() != ' ' || !std::getline(stream, next.battleView) ||
-                !validPayload(next.battleView)) return false;
+                !isValidPayload(next.battleView)) return false;
         } else if (!stream.eof()) return false;
         if (!joined && next.phase != Phase::Lobby) return false;
         if (next.revision > state.revision) state = std::move(next);
@@ -243,7 +269,7 @@ struct Session::Impl {
                 peer.flush();
                 disconnect("version_mismatch");
             }
-        } else if (line.compare(0, 4, "ERR ") == 0 && validId(line.substr(4))) {
+        } else if (line.compare(0, 4, "ERR ") == 0 && isValidId(line.substr(4))) {
             if (joined) notice = line.substr(4);
             else disconnect(line.substr(4));
         } else if (!readState(line)) {
@@ -374,12 +400,13 @@ bool Session::returnToLobby() {
 }
 
 bool Session::act(const std::string& command) {
-    if (!validPayload(command)) return impl_->fail("bad_action");
+    if (!isValidPayload(command)) return impl_->fail("bad_action");
     return impl_->submit("ACT " + std::to_string(state().revision) + " " + command);
 }
 
 const Snapshot& Session::state() const { return impl_->state; }
 std::uint16_t Session::port() const { return impl_->port; }
+bool Session::isHost() const { return impl_->listener.valid(); }
 std::string Session::takeNotice() {
     std::string result;
     result.swap(impl_->notice);
