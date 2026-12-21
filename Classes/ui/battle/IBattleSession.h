@@ -44,7 +44,7 @@ struct RelicViewInfo {
 };
 
 // Shared battle session interface consumed by BattleScene.
-// Single-player runs use LocalBattleSession (later backed by Member A's BattleEngine).
+// Single-player runs use LocalBattleSession backed by BattleEngine.
 // LAN co-op mode (Member D) implements this interface to forward commands to the host
 // and push synchronized BattleState snapshots + incremental BattleEvents to BattleScene.
 class IBattleSession {

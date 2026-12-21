@@ -9,10 +9,13 @@ namespace adventure {
 enum class NodeKind {
     NormalBattle,
     EliteBattle,
-    BossBattle
+    BossBattle,
+    Camp,
+    Event
 };
 
 enum class PostBattleRoute {
+    Invalid,
     Reward,
     VictoryResult,
     DefeatResult
@@ -26,8 +29,26 @@ struct MapNode {
     NodeKind kind = NodeKind::NormalBattle;
     std::vector<std::string> enemyIds;
     std::vector<int> nextNodeIds;
-    float normalizedX = 0.5f;  // [0, 1] layout position inside map canvas.
-    float normalizedY = 0.5f;  // [0, 1] layout position inside map canvas.
+    float normalizedX = 0.5f;  // Vertical position follows layer.
+
+    [[nodiscard]] bool isBattle() const noexcept {
+        return kind == NodeKind::NormalBattle || kind == NodeKind::EliteBattle ||
+               kind == NodeKind::BossBattle;
+    }
+};
+
+enum class EventKind { Altar, Archive };
+enum class EventChoice { TakeReward, Pass };
+
+struct EventOffer {
+    EventKind kind;
+    std::string rewardId;  // Altar offers a relic, Archive offers a rare card.
+    int hpCost = 0;
+    int recoveryOnPass = 0;
+
+    [[nodiscard]] bool canTake(int hp) const noexcept {
+        return !rewardId.empty() && hp > hpCost;
+    }
 };
 
 struct RewardOffer {

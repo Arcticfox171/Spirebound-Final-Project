@@ -5,8 +5,11 @@
 #include "battle/BattleState.h"
 #include "cocos2d.h"
 #include "ui/CocosGUI.h"
+#include "ui/battle/BattlePresentation.h"
 #include "ui/battle/IBattleSession.h"
 
+#include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -51,6 +54,7 @@ private:
     void rebuildFinishOverlay();
     void openPileModal(PileModal modal);
 
+    void presentNextStep();
     void playEventEffects(const std::vector<battle::BattleEvent>& events);
     void spawnFloatingText(const cocos2d::Vec2& pos,
                            const std::string& text,
@@ -64,6 +68,8 @@ private:
     void submitBattleCommand(const battle::BattleCommand& command);
 
     void showFeedback(const std::string& message, bool is_error);
+    bool isCooperative() const;
+    const battle::PlayerState* localPlayer() const;
     std::string resolveUnitName(battle::EntityId id) const;
     std::string resolveCardName(const battle::CardId& id) const;
     std::string resolveRelicName(const battle::RelicId& id) const;
@@ -72,6 +78,10 @@ private:
 
     std::shared_ptr<IBattleSession> session_;
     FinishedCallback on_finished_;
+    battle::BattleState display_;
+    std::deque<BattleStep> pending_steps_;
+    float step_time_left_ = 0.0f;
+    std::uint64_t visible_sequence_ = 0;
 
     std::optional<battle::CardInstanceId> selected_card_id_ = std::nullopt;
     std::optional<battle::EntityId> selected_enemy_id_ = std::nullopt;

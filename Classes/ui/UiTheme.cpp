@@ -38,11 +38,21 @@ std::string enemySpritePath(const std::string& enemy_id) {
 
 std::string relicSpritePath(const std::string& relic_id) {
     const std::string path = "art/relic_" + relic_id + ".png";
-    return fileExists(path) ? path : "art/relic_guard_rivet.png";
+    if (fileExists(path)) {
+        return path;
+    }
+    if (fileExists("art/relic_orichalcum.png")) {
+        return "art/relic_orichalcum.png";
+    }
+    return "art/relic_guard_rivet.png";
 }
 
 std::string cardArtPath(const std::string& card_id) {
-    const std::string path = "art/card_" + card_id + ".png";
+    std::string base_id = card_id;
+    if (!base_id.empty() && base_id.back() == '+') {
+        base_id.pop_back();
+    }
+    const std::string path = "art/card_" + base_id + ".png";
     return fileExists(path) ? path : "art/card_strike.png";
 }
 
@@ -65,7 +75,8 @@ std::string intentIconPath(battle::EnemyIntentType type) {
         case battle::EnemyIntentType::ApplyPoison:
             return "art/intent_poison.png";
         case battle::EnemyIntentType::Other:
-            return "art/intent_attack.png";
+            return fileExists("art/intent_other.png") ? "art/intent_other.png"
+                                                      : "art/intent_attack.png";
     }
     return "art/intent_attack.png";
 }
@@ -304,24 +315,38 @@ cocos2d::Node* createSpireCardNode(const CardRenderSpec& spec, float scale) {
     cost_lbl->setPosition(cocos2d::Vec2(-97.0f, 146.0f));
     root->addChild(cost_lbl, 4);
 
-    // 4. Card name on top parchment ribbon (y = +133)
+    // 4. Card name on top parchment ribbon (y = +133); upgraded "+" cards glow emerald like StS
+    const bool upgraded = !spec.name.empty() && spec.name.back() == '+';
     auto* name_lbl = createStyledLabel(
-        spec.name, spec.name.size() > 12 ? 17.5f : 19.5f, kTextPrimary, true);
+        spec.name, spec.name.size() > 12 ? 17.5f : 19.5f,
+        upgraded ? kTextGreen : kTextPrimary, true);
     name_lbl->setPosition(cocos2d::Vec2(8.0f, 133.0f));
     root->addChild(name_lbl, 4);
 
     // 5. Type ribbon label below art window (y = -24)
-    auto* type_bg = createBoxNode(cocos2d::Size(86.0f, 23.0f),
-                                  cocos2d::Color4F(0.24f, 0.22f, 0.26f, 0.98f),
-                                  cocos2d::Color4F(0.86f, 0.78f, 0.56f, 0.95f));
+    const bool is_power = (spec.type == battle::CardType::Power);
+    const cocos2d::Color4F type_fill =
+        is_power ? cocos2d::Color4F(0.28f, 0.16f, 0.38f, 0.98f)
+                 : cocos2d::Color4F(0.24f, 0.22f, 0.26f, 0.98f);
+    const cocos2d::Color4F type_border =
+        is_power ? cocos2d::Color4F(0.84f, 0.64f, 0.98f, 0.95f)
+                 : cocos2d::Color4F(0.86f, 0.78f, 0.56f, 0.95f);
+    auto* type_bg = createBoxNode(
+        cocos2d::Size(spec.exhaust ? 98.0f : 86.0f, 23.0f), type_fill, type_border);
     type_bg->setPosition(cocos2d::Vec2(0.0f, -24.0f));
     root->addChild(type_bg, 3);
 
-    std::string type_text = (spec.type == battle::CardType::Attack) ? "攻击" : "技能";
+    std::string type_text = "技能";
+    if (spec.type == battle::CardType::Attack) {
+        type_text = "攻击";
+    } else if (spec.type == battle::CardType::Power) {
+        type_text = "能力";
+    }
     if (spec.exhaust) {
         type_text += "·消耗";
     }
-    auto* type_lbl = createStyledLabel(type_text, 12.5f, kTextGold, true);
+    auto* type_lbl = createStyledLabel(
+        type_text, 12.5f, is_power ? kTextPurple : kTextGold, true);
     type_lbl->setPosition(cocos2d::Vec2(0.0f, -24.0f));
     root->addChild(type_lbl, 4);
 

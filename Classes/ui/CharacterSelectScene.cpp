@@ -128,16 +128,30 @@ void CharacterSelectScene::rebuildCards() {
         hp_lbl->setPosition(cocos2d::Vec2(left_x + 42.0f, origin.y + 528.0f));
         cards_layer_->addChild(hp_lbl);
 
-        if (auto* shield = theme::createFittedSprite("art/icon_block.png", cocos2d::Size(30.0f, 30.0f))) {
-            shield->setPosition(cocos2d::Vec2(left_x + 258.0f, origin.y + 528.0f));
-            cards_layer_->addChild(shield);
+        if (hero->blockRetainPercent > 0) {
+            if (auto* shield =
+                    theme::createFittedSprite("art/icon_block.png", cocos2d::Size(30.0f, 30.0f))) {
+                shield->setPosition(cocos2d::Vec2(left_x + 258.0f, origin.y + 528.0f));
+                cards_layer_->addChild(shield);
+            }
+            auto* retain_lbl = theme::createStyledLabel(
+                "回合保留格挡：" + std::to_string(hero->blockRetainPercent) + "%",
+                22.0f, theme::kTextBlue, true);
+            retain_lbl->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
+            retain_lbl->setPosition(cocos2d::Vec2(left_x + 282.0f, origin.y + 528.0f));
+            cards_layer_->addChild(retain_lbl);
+        } else {
+            if (auto* orb = theme::createFittedSprite(
+                    theme::energyOrbPath(hero->id), cocos2d::Size(32.0f, 32.0f))) {
+                orb->setPosition(cocos2d::Vec2(left_x + 258.0f, origin.y + 528.0f));
+                cards_layer_->addChild(orb);
+            }
+            auto* energy_lbl = theme::createStyledLabel(
+                "基础能量：3 / 回合", 22.0f, theme::kTextGold, true);
+            energy_lbl->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
+            energy_lbl->setPosition(cocos2d::Vec2(left_x + 282.0f, origin.y + 528.0f));
+            cards_layer_->addChild(energy_lbl);
         }
-        auto* retain_lbl = theme::createStyledLabel(
-            "回合保留格挡：" + std::to_string(hero->blockRetainPercent) + "%",
-            22.0f, theme::kTextBlue, true);
-        retain_lbl->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
-        retain_lbl->setPosition(cocos2d::Vec2(left_x + 282.0f, origin.y + 528.0f));
-        cards_layer_->addChild(retain_lbl);
 
         // Hero lore & playstyle description
         auto* desc_lbl = theme::createStyledLabel(hero->description, 21.0f, theme::kTextPrimary, true);

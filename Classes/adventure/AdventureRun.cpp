@@ -1,11 +1,13 @@
 #include "adventure/AdventureRun.h"
 
 #include <algorithm>
-#include <numeric>
 #include <random>
 #include <utility>
 
 namespace adventure {
+namespace {
+constexpr int kFirstEventId = 7;
+}  // namespace
 
 AdventureRun::AdventureRun(std::shared_ptr<const content::GameplayData> data)
     : data_(std::move(data)) {
@@ -13,32 +15,38 @@ AdventureRun::AdventureRun(std::shared_ptr<const content::GameplayData> data)
 }
 
 void AdventureRun::buildChapterMap() {
-    nodes_.clear();
+    // Preserve the original encounter IDs: they also determine combat and reward seeds.
+    // The lift from Spore Path to the summit is the only edge that skips floors.
+    nodes_ = {
+        {0, 0, "噬骨通道", "普通 · 大颚虫", NodeKind::NormalBattle,
+         {"jaw_worm"}, {5, 6}, 0.34f},
+        {1, 0, "孢子林径", "普通 · 真菌兽 · 通往升降梯", NodeKind::NormalBattle,
+         {"fungi_beast"}, {6, 7, 4}, 0.66f},
 
-    // Branching Chapter 1 layout:
-    // Layer 0 (Entrance choice):
-    //   0: Left branch normal battle (Jaw Worm)
-    //   1: Right branch normal battle (Fungi Beast)
-    // Layer 1 (Mid-chapter choice; players may challenge Elite/Dual-Normal or march straight to Boss):
-    //   2: Left Elite battle (Gremlin Nob -> awards public relic Reserve Plating)
-    //   3: Right Normal battle (Jaw Worm + Fungi Beast)
-    // Layer 2 (Final Boss):
-    //   4: Spire Core Boss battle (Guardian -> enraged intent shift at <= 50% HP)
-    nodes_.push_back(MapNode{
-        0, 0, "噬骨通道", "普通战斗 · 大颚虫", NodeKind::NormalBattle,
-        {"jaw_worm"}, {2, 4}, 0.27f, 0.24f});
-    nodes_.push_back(MapNode{
-        1, 0, "孢子林径", "普通战斗 · 真菌兽", NodeKind::NormalBattle,
-        {"fungi_beast"}, {2, 3, 4}, 0.73f, 0.24f});
-    nodes_.push_back(MapNode{
-        2, 1, "铁甲巢穴", "精英战斗 · 地精大块头（奖遗物）", NodeKind::EliteBattle,
-        {"gremlin_nob"}, {4}, 0.27f, 0.56f});
-    nodes_.push_back(MapNode{
-        3, 1, "菌影裂隙", "普通战斗 · 双怪伏击", NodeKind::NormalBattle,
-        {"jaw_worm", "fungi_beast"}, {4}, 0.73f, 0.56f});
-    nodes_.push_back(MapNode{
-        4, 2, "尖塔核心", "首领战 · 守护者", NodeKind::BossBattle,
-        {"guardian"}, {}, 0.50f, 0.84f});
+        {5, 1, "赤苔石阶", "普通 · 红虱虫与绿虱虫", NodeKind::NormalBattle,
+         {"red_louse", "green_louse"}, {8, 9}, 0.21f},
+        {6, 1, "窃火暗巷", "普通 · 卑鄙地精与绿虱虫", NodeKind::NormalBattle,
+         {"sneaky_gremlin", "green_louse"}, {9}, 0.50f},
+        {kFirstEventId, 1, "风蚀回廊", "随机事件", NodeKind::Event, {}, {3}, 0.78f},
+
+        {8, 2, "骸骨矿坑", "普通 · 大颚虫与红虱虫", NodeKind::NormalBattle,
+         {"jaw_worm", "red_louse"}, {2}, 0.24f},
+        {9, 2, "避风火塘", "营地 · 休息或移除卡牌", NodeKind::Camp, {}, {2, 11}, 0.47f},
+        {3, 2, "菌影裂隙", "普通 · 真菌兽与红虱虫", NodeKind::NormalBattle,
+         {"fungi_beast", "red_louse"}, {11, 10}, 0.74f},
+
+        {2, 3, "铁甲巢穴", "精英 · 地精大块头 · 遗物", NodeKind::EliteBattle,
+         {"gremlin_nob"}, {12}, 0.21f},
+        {11, 3, "鸣钟哨塔", "精英 · 哨卫 · 遗物", NodeKind::EliteBattle,
+         {"sentry"}, {12, 13}, 0.50f},
+        {10, 3, "埋灰密室", "随机事件", NodeKind::Event, {}, {13}, 0.78f},
+
+        {12, 4, "余烬营地", "营地 · 休息或移除卡牌", NodeKind::Camp, {}, {4}, 0.34f},
+        {13, 4, "烬门伏兵", "普通 · 真菌兽与卑鄙地精", NodeKind::NormalBattle,
+         {"fungi_beast", "sneaky_gremlin"}, {4}, 0.66f},
+
+        {4, 5, "尖塔核心", "首领 · 守护者", NodeKind::BossBattle, {"guardian"}, {}, 0.50f}
+    };
 }
 
 bool AdventureRun::startNewRun(const std::string& character_id, std::uint32_t base_seed) {
@@ -56,6 +64,7 @@ bool AdventureRun::startNewRun(const std::string& character_id, std::uint32_t ba
     block_retain_percent_ = hero->blockRetainPercent;
     deck_ = hero->startingDeck();
     added_cards_.clear();
+    removed_cards_.clear();
     relics_.clear();
     if (!hero->starterRelic.empty()) {
         relics_.push_back(hero->starterRelic);
@@ -110,12 +119,94 @@ bool AdventureRun::canEnterNode(int node_id) const {
            current->nextNodeIds.end();
 }
 
+bool AdventureRun::canVisit(int node_id, NodeKind kind) const {
+    const auto* node = findNode(node_id);
+    return node && node->kind == kind && canEnterNode(node_id);
+}
+
+void AdventureRun::clearNode(int node_id) {
+    cleared_nodes_.insert(node_id);
+    current_node_id_ = node_id;
+}
+
+int AdventureRun::campRecovery() const noexcept {
+    return std::min(max_hp_ - current_hp_, max_hp_ * 30 / 100);
+}
+
+bool AdventureRun::restAtCamp(int node_id) {
+    if (!canVisit(node_id, NodeKind::Camp)) {
+        return false;
+    }
+    // A full-health player may pass through without having to sacrifice a card.
+    current_hp_ += campRecovery();
+    clearNode(node_id);
+    return true;
+}
+
+bool AdventureRun::removeCardAtCamp(int node_id, std::size_t deck_index) {
+    if (!canVisit(node_id, NodeKind::Camp) || deck_.size() <= 1 || deck_index >= deck_.size()) {
+        return false;
+    }
+    removed_cards_.push_back(deck_[deck_index]);
+    deck_.erase(deck_.begin() + static_cast<std::ptrdiff_t>(deck_index));
+    clearNode(node_id);
+    return true;
+}
+
+std::optional<EventOffer> AdventureRun::eventOffer(int node_id) const {
+    if (!canVisit(node_id, NodeKind::Event)) {
+        return std::nullopt;
+    }
+
+    // Shuffle the two encounters once per seed, independently of battle/loot rolls.
+    // Reopening a preview cannot reroll it, and a route visiting both gets one of each.
+    std::mt19937 rng(base_seed_);
+    const bool altar_first = (rng() & 1u) != 0;
+    const bool altar = (node_id == kFirstEventId) == altar_first;
+    EventOffer offer{altar ? EventKind::Altar : EventKind::Archive, {}};
+    if (altar) {
+        offer.hpCost = 8;
+    } else {
+        offer.recoveryOnPass = std::min(10, max_hp_ - current_hp_);
+    }
+    const auto pool = altar ? data_->availableRelics(relics_)
+                            : data_->rewardCards(character_id_, content::CardRarity::Rare);
+    if (!pool.empty()) {
+        std::uniform_int_distribution<std::size_t> pick(0, pool.size() - 1);
+        offer.rewardId = pool[pick(rng)];
+    }
+    return offer;
+}
+
+bool AdventureRun::resolveEvent(int node_id, EventChoice choice) {
+    const auto offer = eventOffer(node_id);
+    if (!offer) {
+        return false;
+    }
+    if (choice == EventChoice::TakeReward) {
+        if (!offer->canTake(current_hp_)) {
+            return false;
+        }
+        const bool granted = offer->kind == EventKind::Altar
+                                 ? claimRewardRelic(offer->rewardId)
+                                 : claimRewardCard(offer->rewardId);
+        if (!granted) {
+            return false;
+        }
+        current_hp_ -= offer->hpCost;
+    } else {
+        current_hp_ += offer->recoveryOnPass;
+    }
+    clearNode(node_id);
+    return true;
+}
+
 std::optional<battle::BattleConfig> AdventureRun::buildBattleConfig(int node_id) const {
     if (!canEnterNode(node_id)) {
         return std::nullopt;
     }
     const auto* node = findNode(node_id);
-    if (node == nullptr || node->enemyIds.empty()) {
+    if (node == nullptr || !node->isBattle() || node->enemyIds.empty()) {
         return std::nullopt;
     }
 
@@ -144,9 +235,12 @@ std::optional<battle::BattleConfig> AdventureRun::buildBattleConfig(int node_id)
 }
 
 PostBattleRoute AdventureRun::completeBattle(int node_id, const battle::BattleState& final_state) {
-    if (!final_state.players.empty()) {
-        current_hp_ = std::max(0, std::min(max_hp_, final_state.players.front().unit.hp));
+    const auto* node = findNode(node_id);
+    if (!node || !node->isBattle() || !canEnterNode(node_id) || final_state.players.empty() ||
+        final_state.outcome == battle::BattleOutcome::Undecided) {
+        return PostBattleRoute::Invalid;
     }
+    current_hp_ = std::clamp(final_state.players.front().unit.hp, 0, max_hp_);
 
     if (final_state.outcome != battle::BattleOutcome::Victory || current_hp_ <= 0) {
         finished_ = true;
@@ -154,11 +248,8 @@ PostBattleRoute AdventureRun::completeBattle(int node_id, const battle::BattleSt
         return PostBattleRoute::DefeatResult;
     }
 
-    cleared_nodes_.insert(node_id);
-    current_node_id_ = node_id;
-
-    const auto* node = findNode(node_id);
-    if (node != nullptr && node->kind == NodeKind::BossBattle) {
+    clearNode(node_id);
+    if (node->kind == NodeKind::BossBattle) {
         finished_ = true;
         victory_ = true;
         return PostBattleRoute::VictoryResult;
@@ -170,7 +261,8 @@ PostBattleRoute AdventureRun::completeBattle(int node_id, const battle::BattleSt
 RewardOffer AdventureRun::generateRewardOffer(int node_id) const {
     RewardOffer offer;
     offer.sourceNodeId = node_id;
-    if (!data_) {
+    const auto* node = findNode(node_id);
+    if (!data_ || !node || !node->isBattle() || node->kind == NodeKind::BossBattle) {
         return offer;
     }
 
@@ -184,11 +276,11 @@ RewardOffer AdventureRun::generateRewardOffer(int node_id) const {
     }
     offer.cardChoices = std::move(pool);
 
-    const auto* node = findNode(node_id);
-    if (node != nullptr && node->kind == NodeKind::EliteBattle) {
+    if (node->kind == NodeKind::EliteBattle) {
         const auto available_relics = data_->availableRelics(relics_);
         if (!available_relics.empty()) {
-            offer.relicReward = available_relics.front();
+            std::uniform_int_distribution<std::size_t> dist(0, available_relics.size() - 1);
+            offer.relicReward = available_relics[dist(rng)];
         }
     }
     return offer;

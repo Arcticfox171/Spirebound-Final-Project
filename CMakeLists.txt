@@ -33,7 +33,7 @@ if(APPLE OR WINDOWS)
     cocos_mark_multi_resources(common_res_files RES_TO "Resources" FOLDERS ${GAME_RES_FOLDER})
 endif()
 
-# Battle engine contract headers (Member A)
+# Battle engine module (Member A)
 list(APPEND GAME_HEADER
     Classes/battle/BattleCommand.h
     Classes/battle/BattleConfig.h
@@ -44,9 +44,11 @@ list(APPEND GAME_HEADER
     Classes/battle/BattleState.h
     Classes/battle/BattleTypes.h
     Classes/battle/ContentRegistry.h
+)
+list(APPEND GAME_SOURCE
+    Classes/battle/BattleEngine.cpp
     Classes/battle/BattleResult.cpp
     Classes/battle/ContentRegistry.cpp
-    Classes/battle/BattleEngine.cpp
 )
 
 # Game content module (Member B)
@@ -80,6 +82,7 @@ list(APPEND GAME_HEADER
     Classes/ui/ResultScene.h
     Classes/ui/RewardScene.h
     Classes/ui/UiTheme.h
+    Classes/ui/battle/BattlePresentation.h
     Classes/ui/battle/BattleScene.h
     Classes/ui/battle/IBattleSession.h
     Classes/ui/battle/LocalBattleSession.h
@@ -90,10 +93,12 @@ list(APPEND GAME_SOURCE
     Classes/ui/CharacterSelectScene.cpp
     Classes/ui/MainMenuScene.cpp
     Classes/ui/MapScene.cpp
+    Classes/ui/MapChoices.cpp
     Classes/ui/MultiplayerEntry.cpp
     Classes/ui/ResultScene.cpp
     Classes/ui/RewardScene.cpp
     Classes/ui/UiTheme.cpp
+    Classes/ui/battle/BattlePresentation.cpp
     Classes/ui/battle/BattleScene.cpp
     Classes/ui/battle/LocalBattleSession.cpp
 )
