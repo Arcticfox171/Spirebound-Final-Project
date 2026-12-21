@@ -32,8 +32,20 @@ enum class BattleOutcome {
 };
 
 enum class CardType {
-    Attack,
-    Skill
+    Attack,  // 攻击牌。每打出一张计一次攻击，与目标数和命中段数无关。
+    Skill,   // 技能牌。不计攻击，与攻击牌一样按 exhaust 决定打出后的去向。
+    Power    // 能力牌。不计攻击，生效后留在持有者的能力区，直至本场结束。
+};
+
+// ApplyStatus 和 StatusChanged 共用的状态标识。中毒沿用独立的效果与事件。
+enum class StatusType {
+    Strength,      // 力量
+    Dexterity,     // 敏捷
+    Vulnerable,    // 易伤
+    Weak,          // 虚弱
+    Metallicize,   // 金属化
+    Barricade,     // 壁垒
+    NoxiousFumes   // 毒雾
 };
 
 // 玩家出牌时的目标约束。所有显式目标都必须存活。
