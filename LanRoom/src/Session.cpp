@@ -347,7 +347,11 @@ struct Session::Impl {
                 disconnect(status == Status::TooLong ? "line_too_long" : "peer_closed");
                 return;
             }
+            // Deliver every battle revision to the UI, even when TCP coalesces
+            // several frames or the peer closes just after the final result.
+            const auto before = state.revision;
             receive(line);
+            if (state.revision != before && inBattle(state.phase)) break;
         }
         if (peer.valid()) {
             const auto status = peer.flush();

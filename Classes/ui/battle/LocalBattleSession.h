@@ -2,8 +2,7 @@
 
 #include "battle/BattleConfig.h"
 #include "battle/BattleEngine.h"
-#include "content/GameplayData.h"
-#include "ui/battle/IBattleSession.h"
+#include "ui/battle/ContentBattleSession.h"
 
 #include <memory>
 
@@ -11,7 +10,7 @@ namespace ui {
 
 // Local battle session backed directly by Member A's battle::BattleEngine
 // and Member B's content::makeContentRegistry.
-class LocalBattleSession final : public IBattleSession {
+class LocalBattleSession final : public ContentBattleSession {
 public:
     LocalBattleSession(std::shared_ptr<const content::GameplayData> data,
                        const battle::BattleConfig& config,
@@ -32,28 +31,13 @@ public:
         return startup_status_;
     }
 
-    [[nodiscard]] std::optional<CardViewInfo> findCardInfo(
-        const battle::CardId& id) const override;
-    [[nodiscard]] std::optional<CharacterViewInfo> findCharacterInfo(
-        const battle::CharacterId& id) const override;
-    [[nodiscard]] std::optional<EnemyViewInfo> findEnemyInfo(
-        const battle::EnemyId& id) const override;
-    [[nodiscard]] std::optional<RelicViewInfo> findRelicInfo(
-        const battle::RelicId& id) const override;
-
     battle::ValidationResult submitCommand(const battle::BattleCommand& command) override;
 
-    void setUpdateListener(UpdateCallback callback) override;
-    void setFeedbackListener(FeedbackCallback callback) override;
-
 private:
-    std::shared_ptr<const content::GameplayData> data_;
     battle::BattleEngine engine_;
     battle::EntityId local_player_id_ = 1;
     bool multiplayer_ = false;
     battle::ValidationResult startup_status_;
-    UpdateCallback update_listener_;
-    FeedbackCallback feedback_listener_;
 };
 
 }  // namespace ui

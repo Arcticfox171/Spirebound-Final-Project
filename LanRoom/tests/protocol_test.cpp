@@ -285,39 +285,11 @@ void testViewCodecAndBudget() {
           "EnemyPhaseChanged event mismatch");
     check(dst.recentEvents[6].kind == EventKind::VictoryDecided, "VictoryDecided event mismatch");
 
-    // Verify automatic trimming of oldest events when approaching payload budget.
-    View large = src;
-    large.recentEvents.clear();
-    for (std::uint64_t seq = 1; seq <= 200; ++seq) {
-        EventView ev;
-        ev.sequence = seq;
-        ev.revision = seq;
-        ev.round = 2;
-        ev.kind = EventKind::RelicTriggered;
-        ev.unitId = 1;
-        ev.text = "relic_long_identifier_" + std::to_string(seq);
-        ev.count = seq;
-        large.recentEvents.push_back(std::move(ev));
-    }
-    large.latestEventSequence = 200;
-
-    constexpr std::size_t kSmallBudget = 1600;
-    const std::string trimmedWire = encodeView(large, kSmallBudget);
-    check(!trimmedWire.empty() && trimmedWire.size() <= kSmallBudget, "budget trimming failed");
-    check(lan::isValidPayload(trimmedWire), "trimmed wire invalid payload");
-
-    View trimmedDst;
-    check(decodeView(trimmedWire, trimmedDst), "trimmed decode failed");
-    check(!trimmedDst.recentEvents.empty() && trimmedDst.recentEvents.size() < 200,
-          "expected partial trimmed event window");
-    check(trimmedDst.recentEvents.back().sequence == 200, "trimming must preserve newest events");
-    check(trimmedDst.latestEventSequence == 200, "latestEventSequence must remain intact");
-
+    // Dropping even one event can desynchronize the shared combat animation.
+    check(encodeView(src, wire.size()) == wire, "exact batch must fit");
+    check(encodeView(src, wire.size() - 1).empty(), "partial event batch accepted");
+    check(encodeView(src, 0).empty(), "zero budget accepted");
     View base = src;
-    base.recentEvents.clear();
-    const auto stateOnly = encodeView(base);
-    check(encodeView(src, stateOnly.size()) == stateOnly, "exact fit must retain all state");
-    check(encodeView(src, stateOnly.size() - 1).empty(), "must not truncate required state");
     base.players[1].characterId.assign(lan::maxPayloadBytes, 'x');
     check(encodeView(base).empty(), "oversized required state accepted");
 
@@ -451,7 +423,7 @@ int main() {
         testCommandCodec();
         testViewCodecAndBudget();
         testConcurrentTurnSession();
-        std::cout << "PASS codec, budget trimming, concurrent turns, invalid view recovery and restart\n";
+        std::cout << "PASS codec, batch limits, concurrent turns, invalid view recovery and restart\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL " << error.what() << "\n";

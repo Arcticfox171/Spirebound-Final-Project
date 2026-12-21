@@ -257,7 +257,7 @@ inline std::string toWireCommand(const battle::BattleCommand& command) {
 
 // Reconstructs a BattleState snapshot on the guest side (for ui::IBattleSession / BattleScene).
 // Viewer's drawPile contains real remaining cards sorted by (definitionId, id);
-// ally's drawPile and hand remain empty unless revealed.
+// ally's drawPile and hand remain empty for the other seat.
 inline battle::BattleState toBattleState(const battle_wire::View& view) {
     battle::BattleState state;
     state.rules.energyPerTurn = view.rules.energyPerTurn;
@@ -447,17 +447,6 @@ struct BattleAdapterOptions {
 
     // BattleConfig treats 0 as a fixed seed too. Random matches are opt-in.
     bool randomizeZeroSeed = false;
-
-    // Privacy default: hide teammate's hand cards (still sends handCount).
-    bool revealAllyHand = false;
-
-    // Include viewer's own drawPile sorted by (definitionId, id) so BattleScene's
-    // draw-pile viewer works without leaking the underlying shuffle order.
-    bool includeSortedOwnDrawPile = true;
-
-    // Maximum trailing BattleEvents synced in each snapshot (further trimmed
-    // automatically by battle_wire::encodeView if needed to fit maxPayloadBytes).
-    std::size_t maxRecentEvents = 40;
 };
 
 class BattleEngineAdapter final : public Battle {
@@ -530,10 +519,6 @@ public:
         return battle_wire::encodeView(projectView(viewer), maxPayloadBytes);
     }
 
-    // Read-only accessors for host-side inspection or tests.
-    const battle::BattleEngine* engine() const noexcept { return engine_.get(); }
-    const battle::ContentRegistry& content() const noexcept { return content_; }
-
     static constexpr battle::EntityId seatToEntityId(Seat seat) noexcept {
         return seat == Seat::Host ? 1u : 2u;
     }
@@ -550,7 +535,7 @@ private:
     }
 
     static battle_wire::EventView projectEvent(
-        const battle::BattleEvent& ev, battle::EntityId viewerId, bool revealAllyHand) {
+        const battle::BattleEvent& ev, battle::EntityId viewerId) {
         battle_wire::EventView out;
         out.sequence = ev.sequence;
         out.revision = ev.revision;
@@ -574,7 +559,7 @@ private:
             } else if constexpr (std::is_same_v<T, battle::CardDrawn>) {
                 out.kind = battle_wire::EventKind::CardDrawn;
                 out.unitId = data.playerId;
-                if (data.playerId == viewerId || revealAllyHand) {
+                if (data.playerId == viewerId) {
                     out.cardInstanceId = data.card.id;
                     out.text = data.card.definitionId;
                 } else if (out.sourceCardInstanceId == data.card.id) {
@@ -708,7 +693,7 @@ private:
             pv.turnEnded = p.turnEnded;
             pv.relics = p.relics;
             pv.drawPileCount = static_cast<std::uint32_t>(p.drawPile.size());
-            if (p.unit.id == viewerId && options_.includeSortedOwnDrawPile) {
+            if (p.unit.id == viewerId) {
                 pv.drawPile = detail::projectCards(p.drawPile);
                 std::sort(pv.drawPile.begin(), pv.drawPile.end(),
                           [](const battle_wire::CardView& a, const battle_wire::CardView& b) {
@@ -718,7 +703,7 @@ private:
                           });
             }
             pv.handCount = static_cast<std::uint32_t>(p.hand.size());
-            if (p.unit.id == viewerId || options_.revealAllyHand) {
+            if (p.unit.id == viewerId) {
                 pv.hand = detail::projectCards(p.hand);
             }
             pv.discardPile = detail::projectCards(p.discardPile);
@@ -740,12 +725,13 @@ private:
 
         if (!log.empty()) {
             view.latestEventSequence = log.back().sequence;
-            const std::size_t keep = std::min(log.size(), options_.maxRecentEvents);
-            const std::size_t startIdx = log.size() - keep;
-            view.recentEvents.reserve(keep);
-            for (std::size_t i = startIdx; i < log.size(); ++i) {
-                view.recentEvents.push_back(
-                    projectEvent(log[i], viewerId, options_.revealAllyHand));
+            // TCP delivers each revision in order. Send exactly its event batch.
+            // A partial batch would replay incorrect damage in BattleScene.
+            auto first = log.end();
+            while (first != log.begin() && (first - 1)->revision == st.revision) --first;
+            view.recentEvents.reserve(static_cast<std::size_t>(log.end() - first));
+            for (; first != log.end(); ++first) {
+                view.recentEvents.push_back(projectEvent(*first, viewerId));
             }
         }
         return view;

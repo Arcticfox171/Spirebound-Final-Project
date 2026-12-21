@@ -5,7 +5,7 @@ add_library(lan_room STATIC src/Session.cpp src/Tcp.cpp src/BattleProtocol.cpp)
 target_include_directories(lan_room PUBLIC include)
 target_compile_features(lan_room PUBLIC cxx_std_17)
 if(WIN32)
-    target_link_libraries(lan_room PUBLIC ws2_32)
+    target_link_libraries(lan_room PUBLIC ws2_32 iphlpapi)
 endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)

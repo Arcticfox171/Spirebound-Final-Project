@@ -1,17 +1,52 @@
 #include "Tcp.h"
+#include "lan/Session.h"
 
 #ifdef _WIN32
 #include <windows.h>
+#include <iphlpapi.h>
 #else
 #include <arpa/inet.h>
 #include <cerrno>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
 
 namespace lan {
+
+std::vector<std::string> localIPv4Addresses() {
+    std::vector<std::string> addresses;
+#ifdef _WIN32
+    ULONG size = 0;
+    if (GetAdaptersInfo(nullptr, &size) != ERROR_BUFFER_OVERFLOW) return addresses;
+    std::vector<unsigned char> buffer(size);
+    auto* list = reinterpret_cast<IP_ADAPTER_INFO*>(buffer.data());
+    if (GetAdaptersInfo(list, &size) != ERROR_SUCCESS) return addresses;
+    for (auto* adapter = list; adapter; adapter = adapter->Next) {
+        for (auto* ip = &adapter->IpAddressList; ip; ip = ip->Next) {
+            std::string address = ip->IpAddress.String;
+            if (address != "0.0.0.0" && address.compare(0, 4, "127.") != 0)
+                addresses.push_back(address);
+        }
+    }
+#else
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) != 0) return addresses;
+    for (auto* item = list; item; item = item->ifa_next) {
+        if (!item->ifa_addr || item->ifa_addr->sa_family != AF_INET ||
+            !(item->ifa_flags & IFF_UP) || (item->ifa_flags & IFF_LOOPBACK)) continue;
+        const auto* ip = reinterpret_cast<const sockaddr_in*>(item->ifa_addr);
+        char address[INET_ADDRSTRLEN];
+        if (inet_ntop(AF_INET, &ip->sin_addr, address, sizeof(address))) addresses.emplace_back(address);
+    }
+    freeifaddrs(list);
+#endif
+    return addresses;
+}
+
 namespace net {
 namespace {
 #ifdef _WIN32
@@ -162,7 +197,7 @@ Status Socket::flush() {
 Status Socket::readLine(std::string& line) {
     // Leave bytes after the first newline for subsequent calls.
     auto end = input_.find('\n');
-    if (end == std::string::npos) {
+    while (end == std::string::npos && input_.size() <= maxLine) {
         char buffer[4096];
         const auto bytes = ::recv(handle_, buffer, sizeof(buffer), 0);
         if (bytes < 0) return retryable() ? Status::Pending : Status::Error;
@@ -170,8 +205,6 @@ Status Socket::readLine(std::string& line) {
         input_.append(buffer, static_cast<std::size_t>(bytes));
         end = input_.find('\n');
     }
-    if (end == std::string::npos)
-        return input_.size() > maxLine ? Status::TooLong : Status::Pending;
     if (end > maxLine) return Status::TooLong;
     line.assign(input_, 0, end);
     input_.erase(0, end + 1);
