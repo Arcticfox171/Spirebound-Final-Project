@@ -20,10 +20,10 @@ void AdventureRun::buildChapterMap() {
     //   0: Left branch normal battle (Jaw Worm)
     //   1: Right branch normal battle (Fungi Beast)
     // Layer 1 (Mid-chapter choice; players may challenge Elite/Dual-Normal or march straight to Boss):
-    //   2: Left Elite battle (Gremlin Nob -> awards public relic Reserve Plating)
-    //   3: Right Normal battle (Jaw Worm + Fungi Beast)
+    //   2: Left Elite battle (Gremlin Nob -> awards a public relic)
+    //   3: Right Normal battle (Fungi Beast + Red Louse)
     // Layer 2 (Final Boss):
-    //   4: Spire Core Boss battle (Guardian -> enraged intent shift at <= 50% HP)
+    //   4: Spire Core Boss battle (Guardian -> phase transition block + enraged intent shift at <= 50% HP)
     nodes_.push_back(MapNode{
         0, 0, "噬骨通道", "普通战斗 · 大颚虫", NodeKind::NormalBattle,
         {"jaw_worm"}, {2, 4}, 0.27f, 0.24f});
@@ -34,8 +34,8 @@ void AdventureRun::buildChapterMap() {
         2, 1, "铁甲巢穴", "精英战斗 · 地精大块头（奖遗物）", NodeKind::EliteBattle,
         {"gremlin_nob"}, {4}, 0.27f, 0.56f});
     nodes_.push_back(MapNode{
-        3, 1, "菌影裂隙", "普通战斗 · 双怪伏击", NodeKind::NormalBattle,
-        {"jaw_worm", "fungi_beast"}, {4}, 0.73f, 0.56f});
+        3, 1, "菌影裂隙", "普通战斗 · 真菌兽与红虱虫", NodeKind::NormalBattle,
+        {"fungi_beast", "red_louse"}, {4}, 0.73f, 0.56f});
     nodes_.push_back(MapNode{
         4, 2, "尖塔核心", "首领战 · 守护者", NodeKind::BossBattle,
         {"guardian"}, {}, 0.50f, 0.84f});
@@ -188,7 +188,8 @@ RewardOffer AdventureRun::generateRewardOffer(int node_id) const {
     if (node != nullptr && node->kind == NodeKind::EliteBattle) {
         const auto available_relics = data_->availableRelics(relics_);
         if (!available_relics.empty()) {
-            offer.relicReward = available_relics.front();
+            std::uniform_int_distribution<std::size_t> dist(0, available_relics.size() - 1);
+            offer.relicReward = available_relics[dist(rng)];
         }
     }
     return offer;

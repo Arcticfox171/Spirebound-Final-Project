@@ -33,7 +33,7 @@ if(APPLE OR WINDOWS)
     cocos_mark_multi_resources(common_res_files RES_TO "Resources" FOLDERS ${GAME_RES_FOLDER})
 endif()
 
-# Battle engine contract headers (Member A)
+# Battle engine module (Member A)
 list(APPEND GAME_HEADER
     Classes/battle/BattleCommand.h
     Classes/battle/BattleConfig.h
@@ -44,9 +44,11 @@ list(APPEND GAME_HEADER
     Classes/battle/BattleState.h
     Classes/battle/BattleTypes.h
     Classes/battle/ContentRegistry.h
+)
+list(APPEND GAME_SOURCE
+    Classes/battle/BattleEngine.cpp
     Classes/battle/BattleResult.cpp
     Classes/battle/ContentRegistry.cpp
-    Classes/battle/BattleEngine.cpp
 )
 
 # Game content module (Member B)

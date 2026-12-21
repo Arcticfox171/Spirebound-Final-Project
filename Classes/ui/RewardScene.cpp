@@ -8,6 +8,22 @@
 
 namespace ui {
 
+namespace {
+
+battle::CardType toBattleCardType(content::CardSpec::Kind kind) {
+    switch (kind) {
+        case content::CardSpec::Kind::Attack:
+            return battle::CardType::Attack;
+        case content::CardSpec::Kind::Skill:
+            return battle::CardType::Skill;
+        case content::CardSpec::Kind::Power:
+            return battle::CardType::Power;
+    }
+    return battle::CardType::Skill;
+}
+
+}  // namespace
+
 cocos2d::Scene* RewardScene::createScene(std::shared_ptr<adventure::AdventureRun> run,
                                          adventure::RewardOffer offer) {
     auto* scene = new (std::nothrow) RewardScene();
@@ -106,8 +122,7 @@ bool RewardScene::initWithOffer(std::shared_ptr<adventure::AdventureRun> run,
         render.ownerCharacterId =
             spec->characterId.empty() ? "" : spec->characterId;
         render.cost = spec->cost;
-        render.type = spec->kind == content::CardSpec::Kind::Attack ? battle::CardType::Attack
-                                                                    : battle::CardType::Skill;
+        render.type = toBattleCardType(spec->kind);
         render.isRare = (spec->rarity == content::CardRarity::Rare);
         render.exhaust = spec->exhaust;
         render.affordable = true;

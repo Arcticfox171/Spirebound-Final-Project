@@ -61,6 +61,18 @@ void drawDashedInkLine(cocos2d::DrawNode* draw,
     }
 }
 
+battle::CardType toBattleCardType(content::CardSpec::Kind kind) {
+    switch (kind) {
+        case content::CardSpec::Kind::Attack:
+            return battle::CardType::Attack;
+        case content::CardSpec::Kind::Skill:
+            return battle::CardType::Skill;
+        case content::CardSpec::Kind::Power:
+            return battle::CardType::Power;
+    }
+    return battle::CardType::Skill;
+}
+
 }  // namespace
 
 cocos2d::Scene* MapScene::createScene(std::shared_ptr<adventure::AdventureRun> run) {
@@ -371,11 +383,12 @@ void MapScene::toggleDeckOverlay() {
         render.id = spec->id;
         render.name = spec->name;
         render.description = spec->description;
-        render.ownerCharacterId =
-            spec->characterId.empty() ? run_->characterId() : spec->characterId;
+        const bool is_starter_basic =
+            (spec->id == "strike" || spec->id == "strike+" || spec->id == "defend" ||
+             spec->id == "defend+");
+        render.ownerCharacterId = is_starter_basic ? run_->characterId() : spec->characterId;
         render.cost = spec->cost;
-        render.type = spec->kind == content::CardSpec::Kind::Attack ? battle::CardType::Attack
-                                                                    : battle::CardType::Skill;
+        render.type = toBattleCardType(spec->kind);
         render.isRare = (spec->rarity == content::CardRarity::Rare);
         render.exhaust = spec->exhaust;
         render.affordable = true;
