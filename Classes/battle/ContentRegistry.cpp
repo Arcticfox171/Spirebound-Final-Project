@@ -20,7 +20,9 @@ std::optional<std::reference_wrapper<const Definition>> findDefinition(
 
 bool ContentRegistry::registerCard(CardDefinition definition) {
     if (definition.id.empty() || definition.cost < 0 || !definition.generateEffects ||
-        (definition.type != CardType::Attack && definition.type != CardType::Skill)) {
+        (definition.type != CardType::Attack && definition.type != CardType::Skill &&
+         definition.type != CardType::Power) ||
+        (definition.type == CardType::Power && definition.exhaust)) {
         return false;
     }
     switch (definition.targetType) {
@@ -70,7 +72,8 @@ bool ContentRegistry::registerRelic(RelicDefinition definition) {
     std::unordered_set<RelicTrigger> seen;
     for (const auto trigger : definition.triggers) {
         if ((trigger != RelicTrigger::BattleStarted && trigger != RelicTrigger::CardPlayed &&
-             trigger != RelicTrigger::TurnEnded) || !seen.insert(trigger).second) {
+             trigger != RelicTrigger::TurnEnded && trigger != RelicTrigger::OpeningTurn &&
+             trigger != RelicTrigger::Victory) || !seen.insert(trigger).second) {
             return false;
         }
     }
