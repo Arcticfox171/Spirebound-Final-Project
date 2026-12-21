@@ -5,6 +5,7 @@
 #include "battle/BattleState.h"
 #include "content/GameplayData.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -18,6 +19,8 @@ namespace adventure {
 // evolving deck, equipped relics, and branching map traversal.
 class AdventureRun {
 public:
+    static constexpr int kLayerCount = 6;
+
     explicit AdventureRun(std::shared_ptr<const content::GameplayData> data);
 
     bool startNewRun(const std::string& character_id, std::uint32_t base_seed);
@@ -37,6 +40,9 @@ public:
     [[nodiscard]] const std::vector<std::string>& addedCards() const noexcept {
         return added_cards_;
     }
+    [[nodiscard]] const std::vector<std::string>& removedCards() const noexcept {
+        return removed_cards_;
+    }
     [[nodiscard]] const std::vector<std::string>& relics() const noexcept { return relics_; }
     [[nodiscard]] const std::vector<MapNode>& mapNodes() const noexcept { return nodes_; }
 
@@ -48,6 +54,13 @@ public:
 
     [[nodiscard]] bool isFinished() const noexcept { return finished_; }
     [[nodiscard]] bool isVictory() const noexcept { return victory_; }
+
+    // Previews never advance the route. Only a successful choice consumes a stop.
+    [[nodiscard]] int campRecovery() const noexcept;
+    bool restAtCamp(int node_id);
+    bool removeCardAtCamp(int node_id, std::size_t deck_index);
+    [[nodiscard]] std::optional<EventOffer> eventOffer(int node_id) const;
+    bool resolveEvent(int node_id, EventChoice choice);
 
     // Builds the BattleConfig for entering the specified reachable map node.
     [[nodiscard]] std::optional<battle::BattleConfig> buildBattleConfig(int node_id) const;
@@ -64,6 +77,8 @@ public:
 
 private:
     void buildChapterMap();
+    bool canVisit(int node_id, NodeKind kind) const;
+    void clearNode(int node_id);
 
     std::shared_ptr<const content::GameplayData> data_;
     std::string chapter_title_ = "第一章 · 灰烬尖塔";
@@ -73,6 +88,7 @@ private:
     int block_retain_percent_ = 0;
     std::vector<std::string> deck_;
     std::vector<std::string> added_cards_;
+    std::vector<std::string> removed_cards_;
     std::vector<std::string> relics_;
 
     std::vector<MapNode> nodes_;

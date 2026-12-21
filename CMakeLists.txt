@@ -82,6 +82,7 @@ list(APPEND GAME_HEADER
     Classes/ui/ResultScene.h
     Classes/ui/RewardScene.h
     Classes/ui/UiTheme.h
+    Classes/ui/battle/BattlePresentation.h
     Classes/ui/battle/BattleScene.h
     Classes/ui/battle/IBattleSession.h
     Classes/ui/battle/LocalBattleSession.h
@@ -92,10 +93,12 @@ list(APPEND GAME_SOURCE
     Classes/ui/CharacterSelectScene.cpp
     Classes/ui/MainMenuScene.cpp
     Classes/ui/MapScene.cpp
+    Classes/ui/MapChoices.cpp
     Classes/ui/MultiplayerEntry.cpp
     Classes/ui/ResultScene.cpp
     Classes/ui/RewardScene.cpp
     Classes/ui/UiTheme.cpp
+    Classes/ui/battle/BattlePresentation.cpp
     Classes/ui/battle/BattleScene.cpp
     Classes/ui/battle/LocalBattleSession.cpp
 )

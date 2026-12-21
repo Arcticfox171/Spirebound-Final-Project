@@ -76,20 +76,23 @@ bool ResultScene::initWithRun(std::shared_ptr<adventure::AdventureRun> run) {
     }
     if (relics_text.empty()) relics_text = "无";
 
-    std::string added_cards_text;
-    for (std::size_t i = 0; i < run_->addedCards().size(); ++i) {
-        if (i > 0) added_cards_text += "、";
-        const auto* card = run_->data()->findCard(run_->addedCards()[i]);
-        added_cards_text += card != nullptr ? card->name : run_->addedCards()[i];
-    }
-    if (added_cards_text.empty()) added_cards_text = "无";
+    const auto card_names = [this](const std::vector<std::string>& ids) {
+        std::string names;
+        for (const auto& id : ids) {
+            if (!names.empty()) names += "、";
+            const auto* card = run_->data()->findCard(id);
+            names += card ? card->name : id;
+        }
+        return names.empty() ? "无" : names;
+    };
 
     const std::string detail =
         "冒险角色：" + hero_name + "\n\n" +
         "剩余生命：" + std::to_string(run_->currentHp()) + " / " + std::to_string(run_->maxHp()) +
         "    |    通关节点：" + std::to_string(run_->clearedNodes().size()) + "\n\n" +
         "最终牌组：" + std::to_string(run_->deck().size()) + " 张\n" +
-        "战后获得奖励牌：" + added_cards_text + "\n\n" +
+        "本局获得卡牌：" + card_names(run_->addedCards()) + "\n" +
+        "营地移除卡牌：" + card_names(run_->removedCards()) + "\n\n" +
         "持有遗物：" + relics_text;
 
     auto* detail_lbl = theme::createStyledLabel(detail, 20.0f, theme::kTextPrimary, true);

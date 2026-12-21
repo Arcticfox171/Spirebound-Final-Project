@@ -19,20 +19,6 @@ struct Overloaded : Ts... {
 template <class... Ts>
 Overloaded(Ts...) -> Overloaded<Ts...>;
 
-std::string friendlyActionName(const std::string& action_id) {
-    if (action_id == "bite") return "撕咬";
-    if (action_id == "brace") return "架盾";
-    if (action_id == "smash") return "重击";
-    if (action_id == "strike") return "猛击";
-    if (action_id == "slash") return "斩击";
-    if (action_id == "guard") return "坚守";
-    if (action_id == "enraged") return "狂暴重击";
-    if (action_id == "toxic_mist") return "毒雾";
-    if (action_id == "prepare") return "蓄力";
-    if (action_id == "idle") return "待机";
-    return action_id;
-}
-
 std::string statusTypeName(battle::StatusType type) {
     switch (type) {
         case battle::StatusType::Strength:
@@ -183,11 +169,13 @@ cocos2d::Node* createStatusBadgesRow(const battle::UnitState& unit,
     return container;
 }
 
-std::string phaseText(battle::BattlePhase phase) {
+std::string phaseText(battle::BattlePhase phase, const battle::PlayerState* player) {
     switch (phase) {
         case battle::BattlePhase::NotStarted:
             return "未开始";
         case battle::BattlePhase::PlayerTurn:
+            if (player && player->unit.hp == 0) return "观战中";
+            if (player && player->turnEnded) return "等待队友";
             return "你的回合";
         case battle::BattlePhase::EnemyTurn:
             return "敌方回合";
@@ -238,8 +226,9 @@ bool BattleScene::initWithSession(std::shared_ptr<IBattleSession> session,
     session_->setUpdateListener(
         [this](const battle::BattleState&, const std::vector<battle::BattleEvent>& events) {
             selected_card_id_ = std::nullopt;
-            refreshAll();
-            playEventEffects(events);
+            const bool idle = pending_steps_.empty();
+            enqueueBattleEvents(pending_steps_, events);
+            if (idle) presentNextStep();
         });
     session_->setFeedbackListener([this](const battle::ValidationResult& status) {
         if (status.error != battle::BattleError::None) {
@@ -255,12 +244,17 @@ bool BattleScene::initWithSession(std::shared_ptr<IBattleSession> session,
 
 void BattleScene::update(float dt) {
     cocos2d::Scene::update(dt);
+    if (!pending_steps_.empty()) {
+        step_time_left_ -= dt;
+        if (step_time_left_ <= 0.0f) presentNextStep();
+    }
     if (session_) {
         session_->poll(dt);
     }
 }
 
 void BattleScene::onExit() {
+    pending_steps_.clear();
     if (session_) {
         session_->setUpdateListener(nullptr);
         session_->setFeedbackListener(nullptr);
@@ -306,11 +300,18 @@ void BattleScene::buildStaticLayout() {
     log_panel_root_->addChild(log_scroll_, 2);
     addChild(log_panel_root_, 5);
 
+    // Keep feedback above the party, outside the hand and enemy status areas.
+    const cocos2d::Vec2 feedback_pos(origin.x + 254.0f, origin.y + 632.0f);
+    auto* feedback_bg = theme::createBoxNode(
+        cocos2d::Size(462.0f, 44.0f), cocos2d::Color4F(0.06f, 0.08f, 0.12f, 0.82f),
+        theme::kPanelBorder);
+    feedback_bg->setPosition(feedback_pos);
+    addChild(feedback_bg, 7);
     feedback_label_ = theme::createStyledLabel(
-        "点击手牌打出；单体攻击牌先选中，再点击敌方目标（或再次点击该牌）打出",
-        16.0f, theme::kTextGold, true);
-    feedback_label_->setPosition(
-        cocos2d::Vec2(origin.x + 560.0f, origin.y + 244.0f));
+        "单体牌选中后点击敌人，其他牌点击即可打出。", 16.0f, theme::kTextGold, true);
+    feedback_label_->setDimensions(438.0f, 42.0f);
+    feedback_label_->setAlignment(cocos2d::TextHAlignment::CENTER, cocos2d::TextVAlignment::CENTER);
+    feedback_label_->setPosition(feedback_pos);
     addChild(feedback_label_, 8);
 
     hud_layer_ = cocos2d::Node::create();
@@ -338,7 +339,10 @@ void BattleScene::refreshAll() {
     unit_positions_.clear();
     unit_sprites_.clear();
 
-    const auto& state = session_->getState();
+    display_ = session_->getState();
+    const auto& log = session_->getLog();
+    visible_sequence_ = log.empty() ? 0 : log.back().sequence;
+    const auto& state = display_;
     bool current_enemy_valid = false;
     if (selected_enemy_id_.has_value()) {
         for (const auto& enemy : state.enemies) {
@@ -375,7 +379,7 @@ void BattleScene::rebuildTopHud() {
     hud_layer_->removeAllChildren();
     const auto visible_size = cocos2d::Director::getInstance()->getVisibleSize();
     const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
-    const auto& state = session_->getState();
+    const auto& state = display_;
     const float hud_y = origin.y + visible_size.height - 28.0f;
 
     auto* bg = theme::createBoxNode(
@@ -384,23 +388,15 @@ void BattleScene::rebuildTopHud() {
     bg->setPosition(cocos2d::Vec2(origin.x + visible_size.width * 0.5f, hud_y));
     hud_layer_->addChild(bg);
 
-    const std::string mode_tag = session_->isMultiplayer() ? "联机" : "单机";
+    const auto* local_player = localPlayer();
+    const std::string mode_tag = isCooperative() ? "联机" : "单机";
     auto* round_lbl = theme::createStyledLabel(
         "[" + mode_tag + "]  第 " + std::to_string(state.round) + " 回合 · " +
-            phaseText(state.phase),
+            phaseText(state.phase, local_player),
         18.5f, theme::kTextGold, true);
     round_lbl->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
     round_lbl->setPosition(cocos2d::Vec2(origin.x + 20.0f, hud_y));
     hud_layer_->addChild(round_lbl);
-
-    // Local player's real Relic sprites lined up in the top bar (authentic StS!)
-    const battle::PlayerState* local_player = nullptr;
-    for (const auto& player : state.players) {
-        if (player.unit.id == session_->getLocalPlayerId()) {
-            local_player = &player;
-            break;
-        }
-    }
 
     if (local_player != nullptr) {
         if (auto* heart = theme::createFittedSprite("art/icon_heart.png", cocos2d::Size(26.0f, 26.0f))) {
@@ -435,7 +431,9 @@ void BattleScene::rebuildTopHud() {
 
             theme::attachCenteredClickHandler(
                 rnode, cocos2d::Size(116.0f, 40.0f),
-                [this, rdesc]() { showFeedback("遗物效果 — " + rdesc, false); });
+                [this, rdesc]() {
+                    if (pending_steps_.empty()) showFeedback("遗物效果 — " + rdesc, false);
+                });
             hud_layer_->addChild(rnode);
             rx += 136.0f;
         }
@@ -444,6 +442,7 @@ void BattleScene::rebuildTopHud() {
     auto* log_btn = theme::createActionButton(
         log_visible_ ? "隐藏日志" : "显示日志", cocos2d::Size(98.0f, 34.0f),
         theme::kPanelFillSoft, theme::kPanelBorder, theme::kTextGold, 14.0f, [this]() {
+            if (!pending_steps_.empty()) return;
             log_visible_ = !log_visible_;
             refreshAll();
         });
@@ -462,7 +461,7 @@ void BattleScene::rebuildTopHud() {
 void BattleScene::rebuildPlayers() {
     players_layer_->removeAllChildren();
     const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
-    const auto& players = session_->getState().players;
+    const auto& players = display_.players;
     const bool two_players = (players.size() >= 2);
 
     for (std::size_t i = 0; i < players.size(); ++i) {
@@ -472,9 +471,9 @@ void BattleScene::rebuildPlayers() {
 
         const float x = two_players ? (origin.x + 150.0f + static_cast<float>(i) * 165.0f)
                                     : (origin.x + 258.0f);
-        const float y = two_players ? (origin.y + 448.0f - static_cast<float>(i) * 34.0f)
-                                    : (origin.y + 436.0f);
-        const float sprite_dim = two_players ? 190.0f : 238.0f;
+        const float y = two_players ? (origin.y + 466.0f - static_cast<float>(i) * 20.0f)
+                                    : (origin.y + 450.0f);
+        const float sprite_dim = two_players ? 174.0f : 216.0f;
 
         auto* unit_node = cocos2d::Node::create();
         unit_node->setPosition(cocos2d::Vec2(x, y));
@@ -506,10 +505,9 @@ void BattleScene::rebuildPlayers() {
 
         // Nameplate above hero in co-op (or subtle nameplate)
         std::string label_str = resolveUnitName(player.unit.id);
-        if (two_players) {
-            label_str += is_local ? " [你]" : " [队友]";
-        }
-        if (player.turnEnded && !dead) {
+        if (dead) {
+            label_str += " [阵亡]";
+        } else if (player.turnEnded && display_.phase == battle::BattlePhase::PlayerTurn) {
             label_str += " (已结束)";
         }
         auto* name_lbl = theme::createStyledLabel(
@@ -528,7 +526,7 @@ void BattleScene::rebuildPlayers() {
         const float status_y = -sprite_dim * 0.48f - 44.0f;
         const bool show_atk = hasAttackCounterRelic(player.relics) || player.attacksPlayedThisTurn > 0;
         auto* badges = createStatusBadgesRow(
-            player.unit, player.attacksPlayedThisTurn, show_atk, two_players ? 176.0f : 260.0f);
+            player.unit, player.attacksPlayedThisTurn, show_atk, two_players ? 160.0f : 344.0f);
         badges->setPosition(cocos2d::Vec2(0.0f, status_y));
         unit_node->addChild(badges, 4);
 
@@ -553,13 +551,14 @@ void BattleScene::rebuildPlayers() {
 void BattleScene::rebuildEnemies() {
     enemies_layer_->removeAllChildren();
     const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
-    const auto& enemies = session_->getState().enemies;
+    const auto& enemies = display_.enemies;
     if (enemies.empty()) {
         return;
     }
 
     const float center_x = log_visible_ ? (origin.x + 716.0f) : (origin.x + 860.0f);
-    const float center_y = origin.y + 440.0f;
+    // Leave room below the HP bar for badges, even when a card is raised.
+    const float center_y = origin.y + 480.0f;
     const std::size_t count = enemies.size();
     const float spacing = count == 1 ? 0.0f : 230.0f;
     const float start_x =
@@ -571,7 +570,7 @@ void BattleScene::rebuildEnemies() {
         const bool targeted =
             selected_enemy_id_.has_value() && (*selected_enemy_id_ == enemy.unit.id);
         const bool is_boss = (enemy.definitionId == "guardian");
-        const float sprite_dim = is_boss ? 270.0f : (count == 1 ? 236.0f : 196.0f);
+        const float sprite_dim = is_boss ? 224.0f : (count == 1 ? 210.0f : 196.0f);
 
         const float x = start_x + spacing * static_cast<float>(i);
         const float y = center_y;
@@ -611,72 +610,46 @@ void BattleScene::rebuildEnemies() {
         }
         unit_positions_[enemy.unit.id] = cocos2d::Vec2(x, y);
 
-        // Floating authentic Slay-the-Spire Intent icon + pre-computed damage number directly ABOVE enemy head!
-        if (!dead && enemy.intent.has_value()) {
+        if (!dead && enemy.intent) {
             const auto& intent = *enemy.intent;
+            const auto text = describeIntent(intent, session_->getLocalPlayerId(), isCooperative());
             auto* intent_node = cocos2d::Node::create();
-            intent_node->setPosition(cocos2d::Vec2(0.0f, sprite_dim * 0.52f + 26.0f));
+            intent_node->setPosition(cocos2d::Vec2(0.0f, sprite_dim * 0.52f + 29.0f));
 
-            const bool is_other = (intent.type == battle::EnemyIntentType::Other);
-            if (auto* ico = theme::createFittedSprite(
-                    theme::intentIconPath(intent.type), cocos2d::Size(48.0f, 48.0f))) {
-                ico->setPosition(cocos2d::Vec2(is_other ? 0.0f : -26.0f, is_other ? 8.0f : 0.0f));
-                intent_node->addChild(ico);
-            }
-
-            cocos2d::Color3B num_col = theme::kTextPrimary;
-            std::string val_text;
-            std::string move_caption = friendlyActionName(intent.actionId);
-
+            cocos2d::Color3B color = theme::kTextPrimary;
             if (intent.type == battle::EnemyIntentType::Attack) {
-                num_col = theme::kTextRed;
-                if (!intent.estimatedDamageByTarget.empty()) {
-                    const int first_est = intent.estimatedDamageByTarget.front();
-                    bool all_same = true;
-                    for (const int dmg : intent.estimatedDamageByTarget) {
-                        if (dmg != first_est) {
-                            all_same = false;
-                            break;
-                        }
-                    }
-                    if (all_same) {
-                        val_text = std::to_string(first_est);
-                    } else {
-                        for (std::size_t idx = 0; idx < intent.estimatedDamageByTarget.size(); ++idx) {
-                            if (idx > 0) val_text += "/";
-                            val_text += std::to_string(intent.estimatedDamageByTarget[idx]);
-                        }
-                    }
-                    if (intent.amount.has_value() && all_same && first_est != *intent.amount) {
-                        num_col = (first_est < *intent.amount) ? theme::kTextGreen
-                                                               : cocos2d::Color3B(255, 118, 92);
-                        move_caption += " (原" + std::to_string(*intent.amount) + ")";
-                    }
-                } else if (intent.amount.has_value()) {
-                    val_text = std::to_string(*intent.amount);
+                color = theme::kTextRed;
+                const auto& damage = intent.estimatedDamageByTarget;
+                if (intent.amount && !damage.empty() &&
+                    std::all_of(damage.begin(), damage.end(),
+                                [&](int n) { return n < *intent.amount; })) {
+                    color = theme::kTextGreen;
                 }
             } else if (intent.type == battle::EnemyIntentType::Defend) {
-                num_col = theme::kTextBlue;
-                if (intent.amount.has_value()) {
-                    val_text = std::to_string(*intent.amount);
-                }
+                color = theme::kTextBlue;
             } else if (intent.type == battle::EnemyIntentType::ApplyPoison) {
-                num_col = theme::kTextGreen;
-                if (intent.amount.has_value()) {
-                    val_text = std::to_string(*intent.amount);
-                }
+                color = theme::kTextGreen;
             }
 
-            if (!val_text.empty()) {
-                auto* val_lbl = theme::createStyledLabel(val_text, 26.0f, num_col, true);
-                val_lbl->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
-                val_lbl->setPosition(cocos2d::Vec2(2.0f, 4.0f));
-                intent_node->addChild(val_lbl, 2);
+            // Center icon + value as one row, including two separate co-op targets.
+            float icon_x = 0.0f;
+            if (!text.value.empty()) {
+                auto* value = theme::createStyledLabel(
+                    text.value, isCooperative() ? 20.0f : 26.0f, color, true);
+                const float width = value->getContentSize().width;
+                if (width > 152.0f) value->setScale(152.0f / width);
+                icon_x = -0.5f * (std::min(width, 152.0f) + 6.0f);
+                value->setPosition(cocos2d::Vec2(24.0f, 6.0f));
+                intent_node->addChild(value, 2);
             }
-
-            auto* move_lbl = theme::createStyledLabel(move_caption, 13.5f, theme::kTextGold, true);
-            move_lbl->setPosition(cocos2d::Vec2(is_other ? 0.0f : 4.0f, -18.0f));
-            intent_node->addChild(move_lbl, 2);
+            if (auto* icon = theme::createFittedSprite(
+                    theme::intentIconPath(intent.type), cocos2d::Size(42.0f, 42.0f))) {
+                icon->setPosition(cocos2d::Vec2(icon_x, 6.0f));
+                intent_node->addChild(icon);
+            }
+            auto* move = theme::createStyledLabel(text.caption, 14.0f, theme::kTextGold, true);
+            move->setPosition(cocos2d::Vec2(0.0f, -19.0f));
+            intent_node->addChild(move, 2);
 
             // Gentle floating bob animation
             intent_node->runAction(cocos2d::RepeatForever::create(cocos2d::Sequence::create(
@@ -696,8 +669,8 @@ void BattleScene::rebuildEnemies() {
         std::string enemy_title = resolveUnitName(enemy.unit.id);
         if (dead) {
             enemy_title += " [阵亡]";
-        } else if (enemy.phaseIndex > 0) {
-            enemy_title += " [二阶段]";
+        } else if (is_boss || enemy.phaseIndex > 0) {
+            enemy_title += " [" + phaseName(enemy.phaseIndex) + "]";
         }
         auto* name_lbl = theme::createStyledLabel(
             enemy_title, 16.0f,
@@ -725,16 +698,8 @@ void BattleScene::rebuildHandAndControls() {
     hand_layer_->removeAllChildren();
     const auto visible_size = cocos2d::Director::getInstance()->getVisibleSize();
     const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
-    const auto& state = session_->getState();
-
-    const battle::PlayerState* local_player = nullptr;
-    for (const auto& p : state.players) {
-        if (p.unit.id == session_->getLocalPlayerId()) {
-            local_player = &p;
-            break;
-        }
-    }
-    if (local_player == nullptr) {
+    const auto* local_player = localPlayer();
+    if (local_player == nullptr || local_player->unit.hp == 0) {
         return;
     }
 
@@ -746,7 +711,7 @@ void BattleScene::rebuildHandAndControls() {
         orb_root->addChild(orb, 0);
     }
     auto* energy_lbl = theme::createStyledLabel(
-        std::to_string(local_player->energy) + "/" + std::to_string(state.rules.energyPerTurn),
+        std::to_string(local_player->energy) + "/" + std::to_string(display_.rules.energyPerTurn),
         26.0f, local_player->energy > 0 ? theme::kTextPrimary : theme::kTextRed, true);
     orb_root->addChild(energy_lbl, 2);
     hand_layer_->addChild(orb_root, 5);
@@ -839,8 +804,8 @@ void BattleScene::rebuildHandAndControls() {
 
         const float offset = static_cast<float>(i) - mid_idx;
         const float fan_angle = selected ? 0.0f : offset * (n <= 5 ? 2.6f : 1.7f);
-        const float arch_y = selected ? 44.0f : -(offset * offset) * 2.2f;
-        const float scale = selected ? std::min(0.84f, base_scale + 0.17f) : base_scale;
+        const float arch_y = selected ? 28.0f : -(offset * offset) * 2.2f;
+        const float scale = selected ? std::min(0.76f, base_scale + 0.17f) : base_scale;
 
         auto* card = theme::createSpireCardNode(render, scale);
         card->setPosition(cocos2d::Vec2(center_x + offset * card_spacing, origin.y + 114.0f + arch_y));
@@ -864,12 +829,18 @@ void BattleScene::rebuildBattleLog() {
     const float view_w = log_scroll_->getContentSize().width;
     const float view_h = log_scroll_->getContentSize().height;
 
-    const std::size_t start_idx = log.size() > 80 ? log.size() - 80 : 0;
+    // Do not reveal a later attack or the next hand in the log during playback.
+    const auto end = std::upper_bound(log.begin(), log.end(), visible_sequence_,
+        [](std::uint64_t sequence, const battle::BattleEvent& event) {
+            return sequence < event.sequence;
+        });
+    const auto end_idx = static_cast<std::size_t>(end - log.begin());
+    const std::size_t start_idx = end_idx > 80 ? end_idx - 80 : 0;
     std::vector<cocos2d::Label*> labels;
-    labels.reserve(log.size() - start_idx);
+    labels.reserve(end_idx - start_idx);
 
     float total_height = 10.0f;
-    for (std::size_t i = start_idx; i < log.size(); ++i) {
+    for (std::size_t i = start_idx; i < end_idx; ++i) {
         const std::string line = formatEventLine(log[i]);
         cocos2d::Color3B line_color = theme::kTextPrimary;
         if (std::holds_alternative<battle::RelicTriggered>(log[i].data) ||
@@ -905,6 +876,7 @@ void BattleScene::rebuildBattleLog() {
 }
 
 void BattleScene::openPileModal(PileModal modal) {
+    if (!pending_steps_.empty()) return;
     active_pile_modal_ = (active_pile_modal_ == modal) ? PileModal::None : modal;
     rebuildPileOverlay();
 }
@@ -918,13 +890,7 @@ void BattleScene::rebuildPileOverlay() {
         return;
     }
 
-    const battle::PlayerState* local_player = nullptr;
-    for (const auto& p : session_->getState().players) {
-        if (p.unit.id == session_->getLocalPlayerId()) {
-            local_player = &p;
-            break;
-        }
-    }
+    const auto* local_player = localPlayer();
     if (local_player == nullptr) {
         return;
     }
@@ -1124,6 +1090,47 @@ void BattleScene::spawnFloatingText(const cocos2d::Vec2& pos,
     lbl->runAction(seq);
 }
 
+void BattleScene::presentNextStep() {
+    auto step = std::move(pending_steps_.front());
+    pending_steps_.pop_front();
+    if (pending_steps_.empty()) {
+        const bool was_enemy_turn = display_.phase == battle::BattlePhase::EnemyTurn;
+        refreshAll();
+        if (was_enemy_turn && display_.phase == battle::BattlePhase::PlayerTurn) {
+            const auto* player = localPlayer();
+            if (player && player->unit.hp == 0) {
+                showFeedback("你已阵亡，正在观看队友战斗。", false);
+            } else {
+                showFeedback("第 " + std::to_string(display_.round) + " 回合，轮到你了。", false);
+            }
+        }
+    } else {
+        // The session may already be on the next turn. Keep the previous view
+        // and advance it only as far as the action being presented.
+        active_pile_modal_ = PileModal::None;
+        pile_overlay_layer_->removeAllChildren();
+        hand_layer_->removeAllChildren();
+        unit_positions_.clear();
+        unit_sprites_.clear();
+        applyCombatDisplay(display_, step);
+        if (!step.events.empty()) visible_sequence_ = step.events.back().sequence;
+        rebuildTopHud();
+        rebuildPlayers();
+        rebuildEnemies();
+        rebuildBattleLog();
+
+        if (step.preview) {
+            const auto& action = *step.preview;
+            showFeedback(resolveUnitName(action.enemyId) + " 即将" + formatIntentText(action.intent), false);
+            step_time_left_ = 0.75f;
+        } else {
+            showFeedback("敌方行动中…", false);
+            step_time_left_ = 0.40f;
+        }
+    }
+    playEventEffects(step.events);
+}
+
 void BattleScene::playEventEffects(const std::vector<battle::BattleEvent>& events) {
     float stagger = 0.0f;
     for (const auto& ev : events) {
@@ -1172,7 +1179,7 @@ void BattleScene::playEventEffects(const std::vector<battle::BattleEvent>& event
                 [this, &stagger](const battle::BlockGained& e) {
                     auto pit = unit_positions_.find(e.targetId);
                     if (pit != unit_positions_.end()) {
-                        spawnFloatingText(pit->second + cocos2d::Vec2(0.0f, 24.0f),
+                        spawnFloatingText(pit->second + cocos2d::Vec2(0.0f, -12.0f),
                                           "+" + std::to_string(e.amount) + " 格挡",
                                           theme::kTextBlue, 22.0f, stagger);
                         stagger += 0.08f;
@@ -1191,9 +1198,10 @@ void BattleScene::playEventEffects(const std::vector<battle::BattleEvent>& event
                 [this, &stagger](const battle::HpLost& e) {
                     auto pit = unit_positions_.find(e.targetId);
                     if (pit != unit_positions_.end() && e.amount > 0) {
-                        spawnFloatingText(pit->second + cocos2d::Vec2(-16.0f, 48.0f),
-                                          "-" + std::to_string(e.amount) + " 毒伤",
-                                          theme::kTextGreen, 24.0f, stagger);
+                        const bool poison = e.cause == battle::HpLossCause::Poison;
+                        spawnFloatingText(pit->second + cocos2d::Vec2(0.0f, 50.0f),
+                                          "-" + std::to_string(e.amount) + (poison ? " 毒伤" : " 生命"),
+                                          poison ? theme::kTextGreen : theme::kTextRed, 24.0f, stagger);
                         stagger += 0.08f;
                     }
                 },
@@ -1243,24 +1251,10 @@ void BattleScene::playEventEffects(const std::vector<battle::BattleEvent>& event
                 [this, &stagger](const battle::EnemyPhaseChanged& e) {
                     auto pit = unit_positions_.find(e.enemyId);
                     if (pit != unit_positions_.end()) {
-                        spawnFloatingText(pit->second + cocos2d::Vec2(0.0f, 108.0f),
-                                          "转阶段！进入阶段 " + std::to_string(e.currentPhase),
+                        spawnFloatingText(pit->second + cocos2d::Vec2(0.0f, 18.0f),
+                                          "进入" + phaseName(e.currentPhase),
                                           theme::kTextGold, 23.0f, stagger);
                         stagger += 0.12f;
-                    }
-                },
-                [this, &stagger](const battle::EnemyIntentChanged& e) {
-                    if (e.intent.has_value() && e.intent->actionId == "enraged") {
-                        auto pit = unit_positions_.find(e.enemyId);
-                        if (pit != unit_positions_.end()) {
-                            const int dmg = !e.intent->estimatedDamageByTarget.empty()
-                                                ? e.intent->estimatedDamageByTarget.front()
-                                                : e.intent->amount.value_or(12);
-                            spawnFloatingText(pit->second + cocos2d::Vec2(0.0f, 134.0f),
-                                              "狂暴！意图变更为 " + std::to_string(dmg) + " 伤害",
-                                              theme::kTextGold, 22.0f, stagger);
-                            stagger += 0.10f;
-                        }
                     }
                 },
                 [](const auto&) {}},
@@ -1269,15 +1263,9 @@ void BattleScene::playEventEffects(const std::vector<battle::BattleEvent>& event
 }
 
 void BattleScene::onCardClicked(battle::CardInstanceId instance_id) {
-    const auto& state = session_->getState();
-    const battle::PlayerState* local_player = nullptr;
-    for (const auto& p : state.players) {
-        if (p.unit.id == session_->getLocalPlayerId()) {
-            local_player = &p;
-            break;
-        }
-    }
-    if (local_player == nullptr) {
+    if (!pending_steps_.empty()) return;
+    const auto* local_player = localPlayer();
+    if (local_player == nullptr || local_player->unit.hp == 0) {
         return;
     }
 
@@ -1313,13 +1301,12 @@ void BattleScene::onCardClicked(battle::CardInstanceId instance_id) {
     }
 
     selected_card_id_ = instance_id;
-    showFeedback("已选中《" + (info.has_value() ? info->name : clicked->definitionId) +
-                     "》：点击敌人打出，或再次点击该牌攻击当前框选目标。",
-                 false);
+    showFeedback("已选中《" + info->name + "》，点击敌人或再点一次出牌。", false);
     rebuildHandAndControls();
 }
 
 void BattleScene::onEnemyClicked(battle::EntityId enemy_id) {
+    if (!pending_steps_.empty()) return;
     if (selected_card_id_.has_value()) {
         battle::BattleCommand cmd;
         cmd.playerId = session_->getLocalPlayerId();
@@ -1334,6 +1321,7 @@ void BattleScene::onEnemyClicked(battle::EntityId enemy_id) {
 }
 
 void BattleScene::onEndTurnClicked() {
+    if (!pending_steps_.empty()) return;
     selected_card_id_ = std::nullopt;
     battle::BattleCommand cmd;
     cmd.playerId = session_->getLocalPlayerId();
@@ -1343,7 +1331,7 @@ void BattleScene::onEndTurnClicked() {
 
 void BattleScene::submitBattleCommand(const battle::BattleCommand& command) {
     const auto result = session_->submitCommand(command);
-    if (result.error == battle::BattleError::None) {
+    if (result.succeeded() && pending_steps_.empty()) {
         showFeedback("操作已结算。", false);
     }
 }
@@ -1362,12 +1350,28 @@ void BattleScene::showFeedback(const std::string& message, bool is_error) {
     }
 }
 
+bool BattleScene::isCooperative() const {
+    return session_->isMultiplayer() || display_.players.size() > 1;
+}
+
+const battle::PlayerState* BattleScene::localPlayer() const {
+    const auto id = session_->getLocalPlayerId();
+    for (const auto& player : display_.players) {
+        if (player.unit.id == id) return &player;
+    }
+    return nullptr;
+}
+
 std::string BattleScene::resolveUnitName(battle::EntityId id) const {
-    const auto& state = session_->getState();
+    const auto& state = display_;
     for (const auto& player : state.players) {
         if (player.unit.id == id) {
             const auto info = session_->findCharacterInfo(player.characterId);
-            return info.has_value() ? info->name : player.characterId;
+            std::string name = info.has_value() ? info->name : player.characterId;
+            if (isCooperative()) {
+                name += id == session_->getLocalPlayerId() ? " [你]" : " [队友]";
+            }
+            return name;
         }
     }
     for (const auto& enemy : state.enemies) {
@@ -1390,34 +1394,7 @@ std::string BattleScene::resolveRelicName(const battle::RelicId& id) const {
 }
 
 std::string BattleScene::formatIntentText(const battle::EnemyIntent& intent) const {
-    const std::string move_name = friendlyActionName(intent.actionId);
-    const std::string amount_str =
-        intent.amount.has_value() ? std::to_string(*intent.amount) : "";
-    switch (intent.type) {
-        case battle::EnemyIntentType::Attack: {
-            if (!intent.estimatedDamageByTarget.empty()) {
-                std::string est_str;
-                for (std::size_t i = 0; i < intent.estimatedDamageByTarget.size(); ++i) {
-                    if (i > 0) est_str += "/";
-                    est_str += std::to_string(intent.estimatedDamageByTarget[i]);
-                }
-                if (intent.amount.has_value() &&
-                    (intent.estimatedDamageByTarget.size() > 1 ||
-                     intent.estimatedDamageByTarget.front() != *intent.amount)) {
-                    return "攻击 " + est_str + "（原" + amount_str + "，" + move_name + "）";
-                }
-                return "攻击 " + est_str + "（" + move_name + "）";
-            }
-            return "攻击 " + amount_str + "（" + move_name + "）";
-        }
-        case battle::EnemyIntentType::Defend:
-            return "格挡 " + amount_str + "（" + move_name + "）";
-        case battle::EnemyIntentType::ApplyPoison:
-            return "施毒 " + amount_str + "（" + move_name + "）";
-        case battle::EnemyIntentType::Other:
-            return move_name + (amount_str.empty() ? "" : " " + amount_str);
-    }
-    return move_name;
+    return describeIntent(intent, session_->getLocalPlayerId(), isCooperative()).description;
 }
 
 std::string BattleScene::formatEventLine(const battle::BattleEvent& event) const {
@@ -1529,9 +1506,8 @@ std::string BattleScene::formatEventLine(const battle::BattleEvent& event) const
                                        std::to_string(e.currentValue);
                             },
                             [this](const battle::EnemyPhaseChanged& e) -> std::string {
-                                return "[转阶段] " + resolveUnitName(e.enemyId) + " 阶段 " +
-                                       std::to_string(e.previousPhase) + " -> " +
-                                       std::to_string(e.currentPhase);
+                                return "[转阶段] " + resolveUnitName(e.enemyId) + " " +
+                                       phaseName(e.previousPhase) + " → " + phaseName(e.currentPhase);
                             },
                             [](const battle::VictoryDecided&) -> std::string {
                                 return "[胜利判定] 敌方全灭，结算战后遗物";

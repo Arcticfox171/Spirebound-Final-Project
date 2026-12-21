@@ -172,7 +172,15 @@ battle::EnemyDefinition makeEnemy(std::shared_ptr<const Enemy> enemy) {
     // 推算下一回合意图预告（伤害为 0 视为蓄力，玩家全灭视为待机）
     auto predict = [enemy](const BattleState& state, const battle::EnemyState& self)
         -> battle::EnemyIntent {
-        const auto move = enemy->nextMove(self.unit.hp, self.actionHistory);
+        // 玩家操作时预告敌人实际行动时的血量。敌方阶段的回调在中毒结算后执行，
+        // 此时直接用当前血量，不能再扣一次。预告不提前触发转阶段或改变状态。
+        const int action_hp = state.phase == battle::BattlePhase::PlayerTurn
+                                  ? self.unit.hp - self.unit.poison
+                                  : self.unit.hp;
+        if (action_hp <= 0) {
+            return {"poison_lethal", battle::EnemyIntentType::Other, {}};
+        }
+        const auto move = enemy->nextMove(action_hp, self.actionHistory);
         if (move.effect.kind != EffectKind::Damage) {
             throw std::logic_error("Unsupported enemy move: " + move.id);
         }
