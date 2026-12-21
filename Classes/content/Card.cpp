@@ -82,7 +82,7 @@ std::vector<CardSpec> createCards(bool upgraded) {
         {kNeutralize, "中和", value("造成3点伤害，施加1层虚弱。", "造成4点伤害，施加2层虚弱。"),
          0, Kind::Attack, Target::OneEnemy, CardRarity::Basic, kSilent,
          fixed({{EffectKind::Damage, value(3, 4)}, {EffectKind::Weak, value(1, 2)}})},
-        {kSurvivor, "生存者", value("获得8点格挡，弃1张牌。", "获得11点格挡，弃1张牌。"),
+        {kSurvivor, "生存者", value("获得8点格挡，随机弃1张牌。", "获得11点格挡，随机弃1张牌。"),
          1, Kind::Skill, Target::Self, CardRarity::Basic, kSilent,
          fixed({{EffectKind::Block, value(8, 11)}, {EffectKind::Discard, 1}})},
 
@@ -140,7 +140,7 @@ std::vector<CardSpec> createCards(bool upgraded) {
          fixed({{EffectKind::Damage, spray}, {EffectKind::Damage, spray}})},
 
         // 通用奖励牌
-        {kPrepared, "早有准备", value("抽1张牌，再弃1张牌。", "抽2张牌，再弃2张牌。"),
+        {kPrepared, "早有准备", value("抽1张牌，再随机弃1张牌。", "抽2张牌，再随机弃2张牌。"),
          0, Kind::Skill, Target::Self, CardRarity::Common, "",
          fixed({{EffectKind::Draw, prepared}, {EffectKind::Discard, prepared}})},
         {"insight", "洞见", value("抽2张牌。消耗。", "抽3张牌。消耗。"), 0, Kind::Skill,

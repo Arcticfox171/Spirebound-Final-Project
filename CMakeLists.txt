@@ -53,6 +53,7 @@ list(APPEND GAME_HEADER
 list(APPEND GAME_HEADER
     Classes/content/Card.h
     Classes/content/Character.h
+    Classes/content/ContentRegistration.h
     Classes/content/Effect.h
     Classes/content/Enemy.h
     Classes/content/GameplayData.h
@@ -61,6 +62,7 @@ list(APPEND GAME_HEADER
 list(APPEND GAME_SOURCE
     Classes/content/Card.cpp
     Classes/content/Character.cpp
+    Classes/content/ContentRegistration.cpp
     Classes/content/Enemy.cpp
     Classes/content/GameplayData.cpp
     Classes/content/Relic.cpp
