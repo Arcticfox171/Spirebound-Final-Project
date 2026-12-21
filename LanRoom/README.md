@@ -126,8 +126,8 @@ target_link_libraries(YourGame PRIVATE lan_room)
 
 - **界面**。由跨场景的联机会话对象持有 `lan::Session`。在游戏线程的每帧更新里调用 `poll()`，比较 `state().phase` 和 `state().revision` 决定是否刷新，另读 `takeNotice()` 取出最后一条未读提示。切换场景时继续轮询。生命周期结束调用 `leave()`。获取的快照引用会随会话变化，跨帧保存时按值复制。
 - **按钮**。建房调用 `host(port, battle)`，加入调用 `join(ip, port)`。其他操作为 `selectCharacter(id)`、`setReady(bool)`、房主的 `startBattle()` 和双方的 `act(command)`。加入为异步操作，进入 lobby 才表示成功。客户端方法返回 true 只确认请求已排队，等房主快照刷新界面。操作被拒绝时单独显示提示。
-- **战斗引擎**。房主目标需要包含 `Classes/` 并链接小组战斗引擎实现。仅有 #1 的声明头文件时可以做编译检查和模拟测试。使用 `lan/BattleEngineAdapter.h` 中的 `lan::BattleEngineAdapter`，传入内容注册表和 `BattleAdapterOptions`。用 `buildConfig` 回调按房主、队友顺序构造配置，可调用 `makeDefaultCoopConfig`。适配器要在房主会话期间保持有效，每次开战都会创建新引擎。种子 0 默认固定，仅在明确需要时设置 `randomizeZeroSeed = true`。
-- **战斗界面**。正式接口使用 `lan/BattleProtocol.h`。从 `state().battleView` 调用 `lan::battle_wire::decodeView`，按 `viewerPlayerId` 找到自己的手牌。队友默认只显示手牌数量。用 `encodeCommand` 编码 `play <手牌实例ID> [目标单位ID]` 或 `end` 后交给 `act`。玩家身份由连接确定。房间版本用于提交操作，战斗版本只用于战斗展示。正式接口、命令行样例和雾海引灯各用独立内容版本，后两者仍使用各自的演示规则。
+- **战斗引擎**。房主目标需要包含 `Classes/` 并链接小组战斗引擎实现。使用 `lan/BattleEngineAdapter.h` 中的 `lan::BattleEngineAdapter`，传入内容注册表和 `BattleAdapterOptions`。已对齐 V2 接口（新增 7 项状态、`activePowers`、`attacksPlayedThisTurn`、`estimatedDamageByTarget`、`phaseIndex` 及 25 类事件）。用 `buildConfig` 回调按房主、队友顺序构造配置，可调用 `makeDefaultCoopConfig`。适配器要在房主会话期间保持有效，每次开战都会创建新引擎。种子 0 默认固定，仅在明确需要时设置 `randomizeZeroSeed = true`。
+- **战斗界面**。正式接口使用 `lan/BattleProtocol.h`（协议版本 `v = 2`，事件类型与状态类型采用显式字符串名，不依赖 `variant` 下标）。从 `state().battleView` 调用 `lan::battle_wire::decodeView`，客户端可直接通过 `lan::toBattleState`、`lan::toBattleEvents`、`lan::toWireCommand` 与 `lan::battleErrorFromCode` 对接 `ui::IBattleSession` / `BattleScene`。己方抽牌堆按 `(definitionId, id)` 排序后下发以支持抽牌堆查看弹窗且不泄露洗牌顺序；队友默认只显示手牌与抽牌堆数量，队友 `CardDrawn` 事件自动脱敏。房间版本用于提交操作，战斗版本只用于战斗展示。正式接口、命令行样例和雾海引灯各用独立内容版本，后两者仍使用各自的演示规则。
 - **共同回合**。适配器以当前玩家回合号作为 `actionEpoch()`。两端同一回合发出的操作可以依次交给引擎校验。跨回合、跨局或超前版本返回 `stale_action`。默认返回 0 的轮流行动游戏仍要求版本完全一致。
 - **内容**。用小组稳定角色 ID 列表和内容版本初始化 `lan::Config`。演示值见 `demo/PracticeBattle.h`。ID、版本、错误码使用 1 至 48 位英数字、下划线、点或短横线，单独的短横线保留给空角色。配置和协议发生不兼容变更时更新版本。
 

@@ -10,6 +10,91 @@
 
 namespace lan {
 namespace battle_wire {
+
+const char* statusTypeName(StatusType type) noexcept {
+    switch (type) {
+        case StatusType::Strength: return "Strength";
+        case StatusType::Dexterity: return "Dexterity";
+        case StatusType::Vulnerable: return "Vulnerable";
+        case StatusType::Weak: return "Weak";
+        case StatusType::Metallicize: return "Metallicize";
+        case StatusType::Barricade: return "Barricade";
+        case StatusType::NoxiousFumes: return "NoxiousFumes";
+    }
+    return "";
+}
+
+bool parseStatusType(const std::string& name, StatusType& out) noexcept {
+    if (name == "Strength") { out = StatusType::Strength; return true; }
+    if (name == "Dexterity") { out = StatusType::Dexterity; return true; }
+    if (name == "Vulnerable") { out = StatusType::Vulnerable; return true; }
+    if (name == "Weak") { out = StatusType::Weak; return true; }
+    if (name == "Metallicize") { out = StatusType::Metallicize; return true; }
+    if (name == "Barricade") { out = StatusType::Barricade; return true; }
+    if (name == "NoxiousFumes") { out = StatusType::NoxiousFumes; return true; }
+    return false;
+}
+
+const char* eventKindName(EventKind kind) noexcept {
+    switch (kind) {
+        case EventKind::BattleStarted: return "BattleStarted";
+        case EventKind::TurnStarted: return "TurnStarted";
+        case EventKind::TurnEnded: return "TurnEnded";
+        case EventKind::CardDrawn: return "CardDrawn";
+        case EventKind::CardPlayed: return "CardPlayed";
+        case EventKind::CardDiscarded: return "CardDiscarded";
+        case EventKind::CardExhausted: return "CardExhausted";
+        case EventKind::DeckShuffled: return "DeckShuffled";
+        case EventKind::EnergyChanged: return "EnergyChanged";
+        case EventKind::DamageDealt: return "DamageDealt";
+        case EventKind::BlockGained: return "BlockGained";
+        case EventKind::BlockLost: return "BlockLost";
+        case EventKind::HpLost: return "HpLost";
+        case EventKind::HpHealed: return "HpHealed";
+        case EventKind::PoisonChanged: return "PoisonChanged";
+        case EventKind::RelicTriggered: return "RelicTriggered";
+        case EventKind::EnemyIntentChanged: return "EnemyIntentChanged";
+        case EventKind::EnemyAction: return "EnemyAction";
+        case EventKind::UnitDied: return "UnitDied";
+        case EventKind::BattleEnded: return "BattleEnded";
+        case EventKind::PowerActivated: return "PowerActivated";
+        case EventKind::AttackCountChanged: return "AttackCountChanged";
+        case EventKind::StatusChanged: return "StatusChanged";
+        case EventKind::EnemyPhaseChanged: return "EnemyPhaseChanged";
+        case EventKind::VictoryDecided: return "VictoryDecided";
+    }
+    return "";
+}
+
+bool parseEventKind(const std::string& name, EventKind& out) noexcept {
+    if (name == "BattleStarted") { out = EventKind::BattleStarted; return true; }
+    if (name == "TurnStarted") { out = EventKind::TurnStarted; return true; }
+    if (name == "TurnEnded") { out = EventKind::TurnEnded; return true; }
+    if (name == "CardDrawn") { out = EventKind::CardDrawn; return true; }
+    if (name == "CardPlayed") { out = EventKind::CardPlayed; return true; }
+    if (name == "CardDiscarded") { out = EventKind::CardDiscarded; return true; }
+    if (name == "CardExhausted") { out = EventKind::CardExhausted; return true; }
+    if (name == "DeckShuffled") { out = EventKind::DeckShuffled; return true; }
+    if (name == "EnergyChanged") { out = EventKind::EnergyChanged; return true; }
+    if (name == "DamageDealt") { out = EventKind::DamageDealt; return true; }
+    if (name == "BlockGained") { out = EventKind::BlockGained; return true; }
+    if (name == "BlockLost") { out = EventKind::BlockLost; return true; }
+    if (name == "HpLost") { out = EventKind::HpLost; return true; }
+    if (name == "HpHealed") { out = EventKind::HpHealed; return true; }
+    if (name == "PoisonChanged") { out = EventKind::PoisonChanged; return true; }
+    if (name == "RelicTriggered") { out = EventKind::RelicTriggered; return true; }
+    if (name == "EnemyIntentChanged") { out = EventKind::EnemyIntentChanged; return true; }
+    if (name == "EnemyAction") { out = EventKind::EnemyAction; return true; }
+    if (name == "UnitDied") { out = EventKind::UnitDied; return true; }
+    if (name == "BattleEnded") { out = EventKind::BattleEnded; return true; }
+    if (name == "PowerActivated") { out = EventKind::PowerActivated; return true; }
+    if (name == "AttackCountChanged") { out = EventKind::AttackCountChanged; return true; }
+    if (name == "StatusChanged") { out = EventKind::StatusChanged; return true; }
+    if (name == "EnemyPhaseChanged") { out = EventKind::EnemyPhaseChanged; return true; }
+    if (name == "VictoryDecided") { out = EventKind::VictoryDecided; return true; }
+    return false;
+}
+
 namespace {
 
 template <typename Unsigned>
@@ -83,6 +168,33 @@ void appendUnitFields(std::string& out, const UnitView& unit) {
     out += std::to_string(unit.poison);
     out += ",\"retain\":";
     out += std::to_string(unit.blockRetainPercent);
+    if (unit.strength != 0) {
+        out += ",\"str\":";
+        out += std::to_string(unit.strength);
+    }
+    if (unit.dexterity != 0) {
+        out += ",\"dex\":";
+        out += std::to_string(unit.dexterity);
+    }
+    if (unit.vulnerable != 0) {
+        out += ",\"vuln\":";
+        out += std::to_string(unit.vulnerable);
+    }
+    if (unit.weak != 0) {
+        out += ",\"weak\":";
+        out += std::to_string(unit.weak);
+    }
+    if (unit.metallicize != 0) {
+        out += ",\"met\":";
+        out += std::to_string(unit.metallicize);
+    }
+    if (unit.barricade) {
+        out += ",\"bar\":true";
+    }
+    if (unit.noxiousFumes != 0) {
+        out += ",\"fumes\":";
+        out += std::to_string(unit.noxiousFumes);
+    }
 }
 
 void appendIntent(std::string& out, const EnemyIntentView& intent) {
@@ -100,6 +212,14 @@ void appendIntent(std::string& out, const EnemyIntentView& intent) {
         out += ",\"amt\":";
         out += std::to_string(*intent.amount);
     }
+    if (!intent.estimatedDamageByTarget.empty()) {
+        out += ",\"est\":[";
+        for (std::size_t i = 0; i < intent.estimatedDamageByTarget.size(); ++i) {
+            if (i > 0) out.push_back(',');
+            out += std::to_string(intent.estimatedDamageByTarget[i]);
+        }
+        out.push_back(']');
+    }
     out.push_back('}');
 }
 
@@ -111,7 +231,7 @@ void appendEvent(std::string& out, const EventView& ev) {
     out += ",\"r\":";
     out += std::to_string(ev.round);
     out += ",\"k\":";
-    out += std::to_string(static_cast<int>(ev.kind));
+    appendJsonString(out, eventKindName(ev.kind));
     if (ev.sourceId.has_value()) {
         out += ",\"src\":";
         out += std::to_string(*ev.sourceId);
@@ -143,6 +263,10 @@ void appendEvent(std::string& out, const EventView& ev) {
     if (ev.count != 0) {
         out += ",\"cnt\":";
         out += std::to_string(ev.count);
+    }
+    if (ev.kind == EventKind::StatusChanged) {
+        out += ",\"st\":";
+        appendJsonString(out, statusTypeName(ev.statusType));
     }
     if (ev.v1 != 0) {
         out += ",\"v1\":";
@@ -197,6 +321,10 @@ std::string serializeViewPrefix(const View& view) {
         out += std::to_string(p.energy);
         out += ",\"ended\":";
         out += p.turnEnded ? "true" : "false";
+        if (p.attacksPlayedThisTurn != 0) {
+            out += ",\"atk\":";
+            out += std::to_string(p.attacksPlayedThisTurn);
+        }
         out += ",\"relics\":[";
         for (std::size_t r = 0; r < p.relics.size(); ++r) {
             if (r > 0) out.push_back(',');
@@ -204,6 +332,10 @@ std::string serializeViewPrefix(const View& view) {
         }
         out += "],\"drawCount\":";
         out += std::to_string(p.drawPileCount);
+        if (!p.drawPile.empty()) {
+            out += ",\"draw\":";
+            appendCardList(out, p.drawPile);
+        }
         out += ",\"handCount\":";
         out += std::to_string(p.handCount);
         out += ",\"hand\":";
@@ -212,6 +344,10 @@ std::string serializeViewPrefix(const View& view) {
         appendCardList(out, p.discardPile);
         out += ",\"exhaust\":";
         appendCardList(out, p.exhaustPile);
+        if (!p.activePowers.empty()) {
+            out += ",\"powers\":";
+            appendCardList(out, p.activePowers);
+        }
         out.push_back('}');
     }
     out += "],\"enemies\":[";
@@ -222,6 +358,10 @@ std::string serializeViewPrefix(const View& view) {
         appendUnitFields(out, e.unit);
         out += ",\"def\":";
         appendJsonString(out, e.definitionId);
+        if (e.phaseIndex != 0) {
+            out += ",\"phaseIdx\":";
+            out += std::to_string(e.phaseIndex);
+        }
         if (e.intent.has_value()) {
             out += ",\"intent\":";
             appendIntent(out, *e.intent);
@@ -530,6 +670,12 @@ bool readReqInt(const JsonObject& obj, const char* key, int& out) {
     return val != nullptr && val->toInt(out);
 }
 
+bool readOptInt(const JsonObject& obj, const char* key, int& out) {
+    const auto* val = findField(obj, key);
+    if (val == nullptr) return true;
+    return val->toInt(out);
+}
+
 bool readReqUint32(const JsonObject& obj, const char* key, std::uint32_t& out) {
     const auto* val = findField(obj, key);
     return val != nullptr && val->toUint32(out);
@@ -554,21 +700,34 @@ bool readReqBool(const JsonObject& obj, const char* key, bool& out) {
     return true;
 }
 
+bool readOptBool(const JsonObject& obj, const char* key, bool& out) {
+    const auto* val = findField(obj, key);
+    if (val == nullptr) return true;
+    if (val->asBool() == nullptr) return false;
+    out = *val->asBool();
+    return true;
+}
+
 bool decodeUnit(const JsonObject& obj, UnitView& unit) {
     return readReqUint32(obj, "id", unit.id) &&
            readReqInt(obj, "hp", unit.hp) &&
            readReqInt(obj, "maxHp", unit.maxHp) &&
            readReqInt(obj, "block", unit.block) &&
            readReqInt(obj, "poison", unit.poison) &&
-           readReqInt(obj, "retain", unit.blockRetainPercent);
+           readReqInt(obj, "retain", unit.blockRetainPercent) &&
+           readOptInt(obj, "str", unit.strength) &&
+           readOptInt(obj, "dex", unit.dexterity) &&
+           readOptInt(obj, "vuln", unit.vulnerable) &&
+           readOptInt(obj, "weak", unit.weak) &&
+           readOptInt(obj, "met", unit.metallicize) &&
+           readOptBool(obj, "bar", unit.barricade) &&
+           readOptInt(obj, "fumes", unit.noxiousFumes);
 }
 
-bool decodeCardList(const JsonObject& obj, const char* key, std::vector<CardView>& cards) {
-    const auto* field = findField(obj, key);
-    if (field == nullptr || field->asArray() == nullptr) return false;
+bool decodeCardListArray(const JsonArray& arr, std::vector<CardView>& cards) {
     cards.clear();
-    cards.reserve(field->asArray()->size());
-    for (const auto& item : *field->asArray()) {
+    cards.reserve(arr.size());
+    for (const auto& item : arr) {
         const auto* cobj = item.asObject();
         if (cobj == nullptr) return false;
         CardView card;
@@ -577,6 +736,22 @@ bool decodeCardList(const JsonObject& obj, const char* key, std::vector<CardView
         cards.push_back(std::move(card));
     }
     return true;
+}
+
+bool decodeCardList(const JsonObject& obj, const char* key, std::vector<CardView>& cards) {
+    const auto* field = findField(obj, key);
+    if (field == nullptr || field->asArray() == nullptr) return false;
+    return decodeCardListArray(*field->asArray(), cards);
+}
+
+bool decodeOptCardList(const JsonObject& obj, const char* key, std::vector<CardView>& cards) {
+    const auto* field = findField(obj, key);
+    if (field == nullptr) {
+        cards.clear();
+        return true;
+    }
+    if (field->asArray() == nullptr) return false;
+    return decodeCardListArray(*field->asArray(), cards);
 }
 
 bool decodeIntent(const JsonObject& obj, EnemyIntentView& intent) {
@@ -603,19 +778,28 @@ bool decodeIntent(const JsonObject& obj, EnemyIntentView& intent) {
     } else {
         intent.amount = std::nullopt;
     }
+    intent.estimatedDamageByTarget.clear();
+    if (const auto* est = findField(obj, "est")) {
+        if (est->asArray() == nullptr) return false;
+        intent.estimatedDamageByTarget.reserve(est->asArray()->size());
+        for (const auto& item : *est->asArray()) {
+            int dmg = 0;
+            if (!item.toInt(dmg)) return false;
+            intent.estimatedDamageByTarget.push_back(dmg);
+        }
+    }
     return true;
 }
 
 bool decodeEvent(const JsonObject& obj, EventView& ev) {
-    int kindInt = 0;
+    std::string kindName;
     if (!readReqUint64(obj, "seq", ev.sequence) ||
         !readReqUint64(obj, "rev", ev.revision) ||
         !readReqUint32(obj, "r", ev.round) ||
-        !readReqInt(obj, "k", kindInt) ||
-        kindInt < 0 || kindInt > static_cast<int>(EventKind::BattleEnded)) {
+        !readReqString(obj, "k", kindName) ||
+        !parseEventKind(kindName, ev.kind)) {
         return false;
     }
-    ev.kind = static_cast<EventKind>(kindInt);
     if (const auto* f = findField(obj, "src")) {
         std::uint32_t v = 0;
         if (!f->toUint32(v)) return false;
@@ -647,6 +831,16 @@ bool decodeEvent(const JsonObject& obj, EventView& ev) {
     }
     if (const auto* f = findField(obj, "cnt")) {
         if (!f->toUint64(ev.count)) return false;
+    }
+    if (ev.kind == EventKind::StatusChanged) {
+        std::string stName;
+        if (!readReqString(obj, "st", stName) || !parseStatusType(stName, ev.statusType)) {
+            return false;
+        }
+    } else if (const auto* f = findField(obj, "st")) {
+        if (f->asString() == nullptr || !parseStatusType(*f->asString(), ev.statusType)) {
+            return false;
+        }
     }
     if (const auto* f = findField(obj, "v1")) {
         if (!f->toInt(ev.v1)) return false;
@@ -785,11 +979,14 @@ bool decodeView(const std::string& wire, View& out) {
             !readReqString(*pobj, "char", p.characterId) ||
             !readReqInt(*pobj, "energy", p.energy) ||
             !readReqBool(*pobj, "ended", p.turnEnded) ||
+            !readOptInt(*pobj, "atk", p.attacksPlayedThisTurn) ||
             !readReqUint32(*pobj, "drawCount", p.drawPileCount) ||
+            !decodeOptCardList(*pobj, "draw", p.drawPile) ||
             !readReqUint32(*pobj, "handCount", p.handCount) ||
             !decodeCardList(*pobj, "hand", p.hand) ||
             !decodeCardList(*pobj, "discard", p.discardPile) ||
-            !decodeCardList(*pobj, "exhaust", p.exhaustPile)) {
+            !decodeCardList(*pobj, "exhaust", p.exhaustPile) ||
+            !decodeOptCardList(*pobj, "powers", p.activePowers)) {
             return false;
         }
         const auto* relicsVal = findField(*pobj, "relics");
@@ -809,7 +1006,11 @@ bool decodeView(const std::string& wire, View& out) {
         const auto* eobj = item.asObject();
         if (eobj == nullptr) return false;
         EnemyView e;
-        if (!decodeUnit(*eobj, e.unit) || !readReqString(*eobj, "def", e.definitionId)) return false;
+        if (!decodeUnit(*eobj, e.unit) ||
+            !readReqString(*eobj, "def", e.definitionId) ||
+            !readOptInt(*eobj, "phaseIdx", e.phaseIndex)) {
+            return false;
+        }
         if (const auto* intentVal = findField(*eobj, "intent")) {
             if (intentVal->asObject() == nullptr) return false;
             EnemyIntentView intent;

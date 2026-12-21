@@ -134,30 +134,34 @@ void testViewCodecAndBudget() {
     src.rules = RulesView{3, 5, 10};
 
     PlayerView p1;
-    p1.unit = UnitView{1, 38, 42, 6, 2, 50};
-    p1.characterId = "iron_guard";
+    p1.unit = UnitView{1, 38, 42, 6, 2, 50, 2, 1, 0, 1, 3, true, 0};
+    p1.characterId = "ironclad";
     p1.energy = 1;
     p1.turnEnded = true;
-    p1.relics = {"relic_start", "relic_end"};
+    p1.attacksPlayedThisTurn = 2;
+    p1.relics = {"burning_blood", "orichalcum"};
     p1.drawPileCount = 4;
     p1.handCount = 3;
-    p1.discardPile = {{11, "strike"}};
+    p1.discardPile = {{11, "strike+"}};
+    p1.activePowers = {{15, "barricade"}, {16, "metallicize+"}};
 
     PlayerView p2;
-    p2.unit = UnitView{2, 40, 40, 0, 0, 0};
-    p2.characterId = "venom_mage";
+    p2.unit = UnitView{2, 40, 40, 0, 0, 0, 0, 2, 0, 0, 0, false, 3};
+    p2.characterId = "silent";
     p2.energy = 3;
     p2.turnEnded = false;
-    p2.drawPileCount = 5;
+    p2.drawPileCount = 2;
+    p2.drawPile = {{24, "defend"}, {25, "strike+"}};
     p2.handCount = 2;
     p2.hand = {{21, "poison_dart"}, {22, "quote\"slash\\line\n汉字"}};
     p2.exhaustPile = {{23, "burst"}};
     src.players = {p1, p2};
 
     EnemyView e1;
-    e1.unit = UnitView{3, 55, 80, 4, 3, 0};
-    e1.definitionId = "boss_slime";
-    e1.intent = EnemyIntentView{"heavy_slam", EnemyIntentType::Attack, {1, 2}, 12};
+    e1.unit = UnitView{3, 55, 80, 4, 3, 0, 1, 0, 2, 1, 0, false, 0};
+    e1.definitionId = "guardian";
+    e1.phaseIndex = 1;
+    e1.intent = EnemyIntentView{"heavy_slam", EnemyIntentType::Attack, {1, 2}, 12, {10, 15}};
     src.enemies = {e1};
 
     EventView ev1;
@@ -180,30 +184,106 @@ void testViewCodecAndBudget() {
     ev2.unitId = 3;
     ev2.intent = e1.intent;
 
-    src.latestEventSequence = 11;
-    src.recentEvents = {ev1, ev2};
+    EventView ev3;
+    ev3.sequence = 12;
+    ev3.revision = 7;
+    ev3.round = 2;
+    ev3.kind = EventKind::StatusChanged;
+    ev3.sourceId = 1;
+    ev3.unitId = 3;
+    ev3.statusType = StatusType::Vulnerable;
+    ev3.v1 = 0;
+    ev3.v2 = 2;
+
+    EventView ev4;
+    ev4.sequence = 13;
+    ev4.revision = 7;
+    ev4.round = 2;
+    ev4.kind = EventKind::PowerActivated;
+    ev4.unitId = 1;
+    ev4.cardInstanceId = 15;
+    ev4.text = "barricade";
+
+    EventView ev5;
+    ev5.sequence = 14;
+    ev5.revision = 7;
+    ev5.round = 2;
+    ev5.kind = EventKind::AttackCountChanged;
+    ev5.unitId = 1;
+    ev5.v1 = 1;
+    ev5.v2 = 2;
+
+    EventView ev6;
+    ev6.sequence = 15;
+    ev6.revision = 7;
+    ev6.round = 2;
+    ev6.kind = EventKind::EnemyPhaseChanged;
+    ev6.unitId = 3;
+    ev6.v1 = 0;
+    ev6.v2 = 1;
+
+    EventView ev7;
+    ev7.sequence = 16;
+    ev7.revision = 7;
+    ev7.round = 2;
+    ev7.kind = EventKind::VictoryDecided;
+
+    src.latestEventSequence = 16;
+    src.recentEvents = {ev1, ev2, ev3, ev4, ev5, ev6, ev7};
 
     const std::string wire = encodeView(src);
     check(lan::isValidPayload(wire), "encoded view must be valid single-line payload");
+    check(wire.find("\"k\":\"StatusChanged\"") != std::string::npos &&
+              wire.find("\"st\":\"Vulnerable\"") != std::string::npos &&
+              wire.find("\"k\":\"VictoryDecided\"") != std::string::npos,
+          "wire events must use explicit event and status type names");
 
     View dst;
     check(decodeView(wire, dst), "decodeView failed");
-    check(dst.round == 2 && dst.battleRevision == 7, "round/rev mismatch");
+    check(dst.version == protocolVersion && dst.round == 2 && dst.battleRevision == 7,
+          "version/round/rev mismatch");
     check(dst.phase == Phase::PlayerTurn && dst.viewerPlayerId == 2, "phase/viewer mismatch");
     check(dst.players.size() == 2 && dst.players[0].hand.empty() && dst.players[0].handCount == 3,
           "ally hand privacy mismatch");
+    check(dst.players[0].unit.strength == 2 && dst.players[0].unit.dexterity == 1 &&
+              dst.players[0].unit.weak == 1 && dst.players[0].unit.metallicize == 3 &&
+              dst.players[0].unit.barricade && dst.players[0].attacksPlayedThisTurn == 2 &&
+              dst.players[0].activePowers.size() == 2 &&
+              dst.players[0].activePowers[0].definitionId == "barricade",
+          "p1 v2 fields mismatch");
+    check(dst.players[1].unit.dexterity == 2 && dst.players[1].unit.noxiousFumes == 3 &&
+              dst.players[1].drawPile.size() == 2 &&
+              dst.players[1].drawPile[1].definitionId == "strike+",
+          "p2 v2 fields / local drawPile mismatch");
     check(dst.players[1].hand.size() == 2 &&
               dst.players[1].hand[1].definitionId == "quote\"slash\\line\n汉字",
           "string escaping / UTF-8 roundtrip mismatch");
-    check(dst.enemies.size() == 1 && dst.enemies[0].intent.has_value() &&
+    check(dst.enemies.size() == 1 && dst.enemies[0].phaseIndex == 1 &&
+              dst.enemies[0].unit.vulnerable == 2 && dst.enemies[0].intent.has_value() &&
               dst.enemies[0].intent->amount == 12 &&
-              dst.enemies[0].intent->targetIds.size() == 2,
-          "enemy intent mismatch");
-    check(dst.latestEventSequence == 11 && dst.recentEvents.size() == 2, "events count mismatch");
+              dst.enemies[0].intent->targetIds.size() == 2 &&
+              dst.enemies[0].intent->estimatedDamageByTarget == std::vector<int>({10, 15}),
+          "enemy v2 fields / intent mismatch");
+    check(dst.latestEventSequence == 16 && dst.recentEvents.size() == 7, "events count mismatch");
     check(dst.recentEvents[0].v1 == 8 && dst.recentEvents[0].v2 == 3 && dst.recentEvents[0].v3 == 5,
           "damage event fields mismatch");
-    check(dst.recentEvents[1].intent.has_value() && dst.recentEvents[1].intent->actionId == "heavy_slam",
+    check(dst.recentEvents[1].intent.has_value() && dst.recentEvents[1].intent->actionId == "heavy_slam" &&
+              dst.recentEvents[1].intent->estimatedDamageByTarget == std::vector<int>({10, 15}),
           "intent event mismatch");
+    check(dst.recentEvents[2].kind == EventKind::StatusChanged &&
+              dst.recentEvents[2].statusType == StatusType::Vulnerable &&
+              dst.recentEvents[2].v1 == 0 && dst.recentEvents[2].v2 == 2,
+          "StatusChanged event mismatch");
+    check(dst.recentEvents[3].kind == EventKind::PowerActivated &&
+              dst.recentEvents[3].cardInstanceId == 15 && dst.recentEvents[3].text == "barricade",
+          "PowerActivated event mismatch");
+    check(dst.recentEvents[4].kind == EventKind::AttackCountChanged &&
+              dst.recentEvents[4].v1 == 1 && dst.recentEvents[4].v2 == 2,
+          "AttackCountChanged event mismatch");
+    check(dst.recentEvents[5].kind == EventKind::EnemyPhaseChanged &&
+              dst.recentEvents[5].v1 == 0 && dst.recentEvents[5].v2 == 1,
+          "EnemyPhaseChanged event mismatch");
+    check(dst.recentEvents[6].kind == EventKind::VictoryDecided, "VictoryDecided event mismatch");
 
     // Verify automatic trimming of oldest events when approaching payload budget.
     View large = src;
@@ -221,7 +301,7 @@ void testViewCodecAndBudget() {
     }
     large.latestEventSequence = 200;
 
-    constexpr std::size_t kSmallBudget = 1200;
+    constexpr std::size_t kSmallBudget = 1600;
     const std::string trimmedWire = encodeView(large, kSmallBudget);
     check(!trimmedWire.empty() && trimmedWire.size() <= kSmallBudget, "budget trimming failed");
     check(lan::isValidPayload(trimmedWire), "trimmed wire invalid payload");
@@ -241,9 +321,20 @@ void testViewCodecAndBudget() {
     base.players[1].characterId.assign(lan::maxPayloadBytes, 'x');
     check(encodeView(base).empty(), "oversized required state accepted");
 
-    // Malformed view rejection.
+    // Malformed / unknown event or status name rejection.
     check(!decodeView("{bad json", dst), "malformed json accepted");
+    check(!decodeView("{\"v\":1}", dst), "old protocol v1 accepted");
     check(!decodeView("{\"v\":999}", dst), "wrong version accepted");
+    std::string badEvent = wire;
+    const auto kPos = badEvent.find("\"StatusChanged\"");
+    check(kPos != std::string::npos, "missing StatusChanged token");
+    badEvent.replace(kPos, 15, "\"UnknownEvent\"");
+    check(!decodeView(badEvent, dst), "unknown event name accepted");
+    std::string badStatus = wire;
+    const auto stPos = badStatus.find("\"Vulnerable\"");
+    check(stPos != std::string::npos, "missing Vulnerable token");
+    badStatus.replace(stPos, 12, "\"UnknownStatus\"");
+    check(!decodeView(badStatus, dst), "unknown status name accepted");
 }
 
 void testConcurrentTurnSession() {
