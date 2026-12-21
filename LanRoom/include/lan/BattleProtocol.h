@@ -170,7 +170,7 @@ struct RulesView {
     int maxHandSize = 10;
 };
 
-// Compact event summary preserving sequence order for UI battle logs.
+// One event in the current revision, in sequence order for UI playback.
 // Wire format encodes kind as explicit event type name string.
 struct EventView {
     std::uint64_t sequence = 0;
@@ -217,8 +217,8 @@ std::string encodeCommand(const Command& command);
 bool decodeCommand(const std::string& wire, Command& out);
 
 // Encodes View as single-line compact JSON guaranteed free of raw \n/\r/\0.
-// If the payload exceeds maxBytes, oldest entries in recentEvents are trimmed
-// automatically until the payload fits. Returns empty string if required state cannot fit.
+// State and events for a revision must arrive together. Returns empty on overflow
+// so Session can recover both seats instead of publishing a partial replay.
 std::string encodeView(const View& view, std::size_t maxBytes = maxPayloadBytes);
 bool decodeView(const std::string& wire, View& out);
 

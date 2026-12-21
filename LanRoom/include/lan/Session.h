@@ -78,6 +78,7 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+std::vector<std::string> localIPv4Addresses();
 const char* phaseName(Phase phase);
 bool isValidId(const std::string& id);
 bool isValidPayload(const std::string& data);

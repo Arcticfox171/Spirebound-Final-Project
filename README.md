@@ -12,6 +12,7 @@
 - `Classes/content/`：角色、卡牌、敌人、遗物与静态内容总表（成员 B）
 - `Classes/adventure/` 管理第一章的路线、营地、随机事件，以及本局的生命、牌组、遗物和进度（成员 C）。
 - `Classes/ui/`：主菜单、角色选择、路线地图、共用战斗界面、战后选牌与胜负结算（成员 C）
+- `LanRoom/` 提供 TCP 房间和战斗协议。`Classes/ui/LanLobbyScene.*` 与 `Classes/ui/battle/LanBattleSession.*` 负责联机界面和战斗同步（成员 D）。
 - `proj.win32/`、`proj.linux/`：桌面平台启动入口
 - `Resources/art/`：场景背景、角色/敌人立绘、遗物、卡框、卡牌插画与图标资源
 - `Resources/fonts/`：跨平台开源中文字体及许可文件
@@ -32,9 +33,21 @@ cmake --build build/app --config Release --target Spirebound --parallel
 .\build\app\bin\Spirebound\Release\Spirebound.exe
 ```
 
+## 局域网双人合作
+
+两人使用同一版本，连接同一局域网。在主菜单选择「双人联机合作」。当前支持一场独立的守护者战斗，使用角色的初始牌组和初始遗物，单机冒险的进度不受影响。
+
+1. 房主点击「创建房间」，将界面上与队友同网段的 IPv4 地址告诉队友。若有多个地址，选择实际连接的 Wi-Fi 或以太网地址。房主需允许游戏在该网络接收 TCP 39527 端口的连接。
+2. 队友用键盘直接输入房主地址，按退格修改，按 Delete 清空，按回车或点击「加入房间」。在同一台电脑开两个进程验证时，输入 `127.0.0.1`。跨设备时请使用房主的局域网地址。
+3. 各自选择铁甲战士或静默猎手，可以选相同角色。切换角色会取消自己的准备。双方点击「准备」后，由房主点击「开始战斗」。
+4. 玩家阶段双方均可出牌，手牌和能量独立。点击单体攻击牌再点守护者，或再次点击同一张牌。所有存活玩家都点「结束回合」后，敌人才行动。阵亡玩家可以继续观战。
+5. 胜负结算后各自点击「返回房间」，双方重新准备即可再战。房主离线时队友回到连接界面，队友离线时房主保留房间。中断的战斗需要重开。
+
+**连接排查**　若加入失败，先检查两端版本、IP、端口和防火墙，确认无线网络未隔离客户端。WSL2 使用 NAT 时，虚拟网卡地址可能无法从其他设备直连。同机回环只验证本机通信。
+
 ## 单机冒险操作说明
 
-1. **主菜单**：点击「开始游戏（单机冒险）」进入角色选择；「双人联机」已通过 `ui::MultiplayerEntry` 预留接入点。
+1. **主菜单**：点击「开始游戏（单机冒险）」进入角色选择。
 2. **角色选择**：点击底部角色头像切换查看角色血量、专属机制与初始遗物，点击「出发」进入第一章分支路线地图。
 3. **分支路线地图**　上下拖动或使用滚轮浏览各层。点击金色印记进入可达节点，点击「定位路线」回到下一层，点击右上角「牌组」查看当前卡牌。
 4. **战斗界面**：
@@ -68,14 +81,24 @@ cmake --build build/app --config Release --target Spirebound --parallel
 
 玩家出牌后，敌人按自身回合开始时预计剩余的生命选择招式。中毒会绕过格挡，按当前层数扣血后减少一层。如果毒伤足以击杀敌人，预告会显示「中毒致死，无行动」。守护者若将因毒伤降至半血或以下，玩家可提前看到狂暴攻击的数值。阶段编号和转阶段格挡在实际扣血时更新。
 
-最后一名存活玩家结束回合时，`BattleEngine` 会一并提交敌方行动和后续回合开始或战斗结束的事件。`BattleScene` 先展示每次行动前的目标、伤害和阶段变化，再播放该次行动，最后切换到引擎返回的快照。联机接入时，房主需通过 `IBattleSession` 提供战斗快照和按 `sequence` 排序的增量事件。
+最后一名存活玩家结束回合时，`BattleEngine` 会一并提交敌方行动和后续回合开始或战斗结束的事件。`BattleScene` 先展示每次行动前的目标、伤害和阶段变化，再播放该次行动，最后切换到引擎返回的快照。联机时只有房主运行战斗引擎。每次结算由 `LanBattleSession` 向共用界面提供分席位快照和按 `sequence` 排序的增量事件。队友的手牌和抽牌顺序不会显示在本地。
 
-在 Windows 上可从仓库根目录运行以下命令，单独验证战斗引擎、预告展示逻辑和冒险流程。冒险测试为两个角色逐条遍历路线，使用真实配置启动战斗，再模拟结算以检查节点、奖励、营地操作和事件边界。测试使用 C++17，无需安装 Cocos2d-x。
+在 Windows 上可从仓库根目录运行以下命令，验证战斗引擎、预告展示、冒险流程、联机协议和真实双人战斗。冒险测试为两个角色逐条遍历路线，使用真实配置启动战斗，再模拟结算以检查节点、奖励、营地操作和事件边界。测试使用 C++17，无需安装 Cocos2d-x。
 
 ```powershell
 cmake -S tests -B build/tests -A Win32
 cmake --build build/tests --config Release
 cmake -E chdir build/tests ctest -C Release --output-on-failure
+```
+
+在 Linux / WSL 中可用以下命令运行同一套测试。后两条命令用于构建完整游戏，需要已安装依赖的 Cocos2d-x v4 SDK。
+
+```bash
+cmake -S tests -B build/tests-linux -DCMAKE_BUILD_TYPE=Release
+cmake --build build/tests-linux -j 4
+cmake -E chdir build/tests-linux ctest --output-on-failure
+cmake -S . -B build/app-linux -DCMAKE_BUILD_TYPE=Release -DCOCOS2DX_ROOT_PATH="$HOME/sdk/cocos2d-x-4.0" -DPYTHON_COMMAND="$(command -v python3)"
+cmake --build build/app-linux --target Spirebound -j 4
 ```
 
 ## 第三方依赖与开源许可

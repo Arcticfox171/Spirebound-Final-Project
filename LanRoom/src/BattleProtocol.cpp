@@ -902,37 +902,13 @@ bool decodeCommand(const std::string& wire, Command& out) {
 }
 
 std::string encodeView(const View& view, std::size_t maxBytes) {
-    if (maxBytes == 0 || maxBytes > maxPayloadBytes) maxBytes = maxPayloadBytes;
-    const std::string prefix = serializeViewPrefix(view);
-    static constexpr std::size_t kSuffixLen = 2;  // "]}"
-    if (prefix.size() + kSuffixLen > maxBytes) return {};
-
-    // Pre-encode each event so we can keep the maximum newest suffix within maxBytes.
-    std::vector<std::string> encodedEvents;
-    encodedEvents.reserve(view.recentEvents.size());
-    for (const auto& ev : view.recentEvents) {
-        std::string item;
-        appendEvent(item, ev);
-        encodedEvents.push_back(std::move(item));
-    }
-
-    const std::size_t budget = maxBytes - prefix.size() - kSuffixLen;
-    std::size_t used = 0;
-    std::size_t startIdx = encodedEvents.size();
-    while (startIdx > 0) {
-        const std::size_t next = startIdx - 1;
-        const std::size_t add = encodedEvents[next].size() + (startIdx < encodedEvents.size() ? 1 : 0);
-        if (used + add > budget) break;
-        used += add;
-        startIdx = next;
-    }
-
-    std::string out;
-    out.reserve(prefix.size() + used + kSuffixLen);
-    out += prefix;
-    for (std::size_t i = startIdx; i < encodedEvents.size(); ++i) {
-        if (i > startIdx) out.push_back(',');
-        out += encodedEvents[i];
+    if (maxBytes > maxPayloadBytes) maxBytes = maxPayloadBytes;
+    std::string out = serializeViewPrefix(view);
+    if (out.size() + 2 > maxBytes) return {};
+    for (std::size_t i = 0; i < view.recentEvents.size(); ++i) {
+        if (i != 0) out.push_back(',');
+        appendEvent(out, view.recentEvents[i]);
+        if (out.size() + 2 > maxBytes) return {};
     }
     out += "]}";
     return out;
