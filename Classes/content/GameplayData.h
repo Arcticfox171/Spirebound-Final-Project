@@ -5,12 +5,17 @@
 #include "Enemy.h"
 #include "Relic.h"
 
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
 namespace content {
 
-// 游戏静态内容总表：统一持有角色、卡牌、敌人与遗物定义，供界面展示与战斗适配层读取
+// 游戏静态内容总表：统一持有角色、卡牌、敌人与遗物定义
 class GameplayData {
 public:
-    // 加载全部内置内容，并校验 ID 唯一性与跨表引用合法性
+    // 加载全部内置内容，并校验 ID 唯一性、数值合法性与配置间 ID 引用
     GameplayData();
 
     // 获取各类内容的只读列表
@@ -19,7 +24,7 @@ public:
     const std::vector<std::shared_ptr<const Enemy>>& enemies() const { return enemies_; }
     const std::vector<Relic>& relics() const { return relics_; }
 
-    // 按 ID 查找对应配置，未找到返回 nullptr
+    // 按 ID 查找对应配置，未找到返回 nullptr（卡牌支持带 "+" 后缀查询升级版，如 "strike+"）
     const Character* findCharacter(const std::string& id) const;
     const CardSpec* findCard(const std::string& id) const;
     const Enemy* findEnemy(const std::string& id) const;
@@ -38,9 +43,10 @@ public:
 
 private:
     std::vector<Character> characters_;                  // 全部角色配置
-    std::vector<CardSpec> cards_;                        // 全部卡牌配置
+    std::vector<CardSpec> cards_;                        // 全部普通版卡牌配置
     std::vector<std::shared_ptr<const Enemy>> enemies_;  // 全部敌人配置
     std::vector<Relic> relics_;                          // 全部遗物配置
+    std::vector<CardSpec> upgradedCards_;                // 全部升级版卡牌配置（单独保存，不进入奖励池）
 };
 
 }  // namespace content
