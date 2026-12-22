@@ -18,6 +18,10 @@ public:
         const battle::EnemyId& id) const override;
     [[nodiscard]] std::optional<RelicViewInfo> findRelicInfo(
         const battle::RelicId& id) const override;
+    [[nodiscard]] std::optional<CardPreview> previewCard(
+        const battle::CardId& id,
+        const battle::BattleState& state,
+        std::optional<battle::EntityId> target_enemy_id) const override;
 
     void setUpdateListener(UpdateCallback callback) override;
     void setFeedbackListener(FeedbackCallback callback) override;

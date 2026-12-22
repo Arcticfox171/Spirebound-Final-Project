@@ -1,6 +1,8 @@
 #include "ui/UiTheme.h"
+#include "ui/battle/BattlePresentation.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace ui {
@@ -266,7 +268,87 @@ cocos2d::Node* createHpBar(const cocos2d::Size& size,
     return container;
 }
 
-cocos2d::Node* createSpireCardNode(const CardRenderSpec& spec, float scale) {
+bool EffectTip::init() {
+    if (!Node::init()) return false;
+    setVisible(false);
+    // Scene graph priority visits this layer first, then the topmost hovered card.
+    auto* mouse = cocos2d::EventListenerMouse::create();
+    const auto hide = [this](cocos2d::EventMouse*) { setVisible(false); };
+    mouse->onMouseMove = hide;
+    mouse->onMouseDown = hide;
+    mouse->onMouseScroll = hide;
+    getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, this);
+    background_ = cocos2d::DrawNode::create();
+    addChild(background_);
+    title_ = createStyledLabel("", 19, kTextGold);
+    text_ = createStyledLabel("", 16, kTextPrimary, false);
+    for (auto* label : {title_, text_}) {
+        label->setAnchorPoint({0, 1});
+        addChild(label, 1);
+    }
+    return true;
+}
+
+void EffectTip::bind(cocos2d::Node* target, const cocos2d::Size& size, std::string title,
+                     std::string text, Placement placement, cocos2d::Node* viewport) {
+    if (margin_width_ > 0) placement = Placement::SideMargin;
+    auto* mouse = cocos2d::EventListenerMouse::create();
+    mouse->onMouseMove = [this, target, size, title = std::move(title), text = std::move(text),
+                          placement, viewport](cocos2d::EventMouse* event) {
+        if (isVisible() || event->getMouseButton() != cocos2d::EventMouse::MouseButton::BUTTON_UNSET)
+            return;
+        const cocos2d::Vec2 cursor(event->getCursorX(), event->getCursorY());
+        if (viewport && !cocos2d::Rect(cocos2d::Vec2::ZERO, viewport->getContentSize())
+                             .containsPoint(viewport->convertToNodeSpace(cursor))) return;
+        const auto point = target->convertToNodeSpaceAR(cursor);
+        if (std::abs(point.x) > size.width / 2 || std::abs(point.y) > size.height / 2) return;
+        show(target->convertToWorldSpaceAR(cocos2d::Vec2::ZERO), size * target->getScale(),
+             title, text, placement);
+    };
+    getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, target);
+}
+
+void EffectTip::show(const cocos2d::Vec2& center, const cocos2d::Size& size,
+                     const std::string& title, const std::string& text, Placement placement) {
+    const float half_w = placement == Placement::SideMargin ? margin_width_ * 0.5f - 12 : 176;
+    if (title_->getString() != title || text_->getString() != text) {
+        title_->setDimensions(2 * half_w - 30, 0);
+        text_->setDimensions(2 * half_w - 30, 0);
+        title_->setString(title);
+        text_->setString(text);
+        const float title_h = title_->getContentSize().height;
+        const float half_h = (text_->getContentSize().height + title_h + 38) / 2;
+        setContentSize({half_w * 2, half_h * 2});
+        background_->clear();
+        background_->drawSolidRect({-half_w, -half_h}, {half_w, half_h}, {0.06f, 0.08f, 0.12f, 0.98f});
+        background_->drawRect({-half_w, -half_h}, {half_w, half_h}, kGoldBorder);
+        title_->setPosition(15 - half_w, half_h - 12);
+        text_->setPosition(15 - half_w, half_h - title_h - 23);
+    }
+    const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
+    const auto screen = cocos2d::Director::getInstance()->getVisibleSize();
+    const auto p = center - origin;
+    const float half_h = getContentSize().height / 2;
+    float x = p.x, y = p.y + size.height / 2 + half_h + 14;
+    const float direction = p.x < screen.width / 2 ? 1.0f : -1.0f;
+    if (placement == Placement::SideMargin) {
+        x = direction > 0 ? margin_width_ / 2 : screen.width - margin_width_ / 2;
+        y = p.y;
+    } else if (placement == Placement::BesideUnit) {
+        // Keep the unit's health bar and the adjacent status badges in view.
+        x += direction * (std::max(size.width / 2, 108.0f) + half_w + 14);
+        y = std::min(p.y + 68, screen.height - 112 - half_h);
+    } else if (y + half_h > screen.height - 10) {
+        x += direction * (size.width / 2 + half_w + 12);
+        y = p.y;
+    }
+    setPosition(origin + cocos2d::Vec2(std::clamp(x, half_w + 10, screen.width - half_w - 10),
+                                       std::clamp(y, half_h + 10, screen.height - half_h - 10)));
+    setVisible(true);
+}
+
+cocos2d::Node* createSpireCardNode(const CardRenderSpec& spec, float scale, EffectTip* tip,
+                                   cocos2d::Node* viewport) {
     // Base logical card dimensions match card_frame_*.png: 240 x 340.
     constexpr float kBaseW = 240.0f;
     constexpr float kBaseH = 340.0f;
@@ -351,11 +433,18 @@ cocos2d::Node* createSpireCardNode(const CardRenderSpec& spec, float scale) {
     root->addChild(type_lbl, 4);
 
     // 6. Card description in bottom dark box (y = -96)
-    auto* desc_lbl = createStyledLabel(spec.description, 15.5f, kTextPrimary, false);
+    auto* desc_lbl = createStyledLabel(spec.description, 15.5f, spec.descriptionColor, false);
     desc_lbl->setDimensions(186.0f, 108.0f);
     desc_lbl->setAlignment(cocos2d::TextHAlignment::CENTER, cocos2d::TextVAlignment::CENTER);
     desc_lbl->setPosition(cocos2d::Vec2(0.0f, -96.0f));
     root->addChild(desc_lbl, 4);
+
+    if (tip) {
+        const std::string tip_text =
+            spec.tooltipText.empty() ? explainCardEffects(spec.description) : spec.tooltipText;
+        tip->bind(root, {kBaseW, kBaseH}, spec.name + "  ·  " + std::to_string(spec.cost) + " 点能量",
+                  tip_text, EffectTip::Placement::AboveCard, viewport);
+    }
 
     return root;
 }

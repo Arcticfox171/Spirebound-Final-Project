@@ -5,6 +5,7 @@
 #include "battle/BattleResult.h"
 #include "battle/BattleState.h"
 #include "battle/BattleTypes.h"
+#include "ui/battle/BattlePresentation.h"
 
 #include <functional>
 #include <optional>
@@ -69,6 +70,18 @@ public:
         const battle::EnemyId& id) const = 0;
     [[nodiscard]] virtual std::optional<RelicViewInfo> findRelicInfo(
         const battle::RelicId& id) const = 0;
+
+    // Computes live card description and breakdown under current combat statuses
+    // (Strength, Weak, Vulnerable, Dexterity, Block, target Poison) before playing.
+    [[nodiscard]] virtual std::optional<CardPreview> previewCard(
+        const battle::CardId& id,
+        const battle::BattleState& state,
+        std::optional<battle::EntityId> target_enemy_id) const {
+        (void)id;
+        (void)state;
+        (void)target_enemy_id;
+        return std::nullopt;
+    }
 
     // Submits a player operation (PlayCard or EndTurn).
     // On invalid operations, returns a failed ValidationResult without mutating state.

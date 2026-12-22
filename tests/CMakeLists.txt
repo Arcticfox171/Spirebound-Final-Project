@@ -21,6 +21,7 @@ add_library(battle_test_core STATIC
     ../Classes/content/Enemy.cpp
     ../Classes/content/GameplayData.cpp
     ../Classes/content/Relic.cpp
+    ../Classes/ui/battle/BattlePresentation.cpp
 )
 target_include_directories(battle_test_core PUBLIC ../Classes)
 target_compile_features(battle_test_core PUBLIC cxx_std_17)
@@ -34,7 +35,6 @@ add_executable(adventure_tests
 )
 add_executable(battle_presentation_tests
     battle_presentation_tests.cpp
-    ../Classes/ui/battle/BattlePresentation.cpp
     ../Classes/ui/battle/ContentBattleSession.cpp
     ../Classes/ui/battle/LocalBattleSession.cpp
 )

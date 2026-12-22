@@ -59,7 +59,7 @@ struct StatusBadgeSpec {
     cocos2d::Color3B text_color;
 };
 
-cocos2d::Node* createStatusBadgesRow(const battle::UnitState& unit,
+cocos2d::Node* createStatusBadgesRow(theme::EffectTip* tip, const battle::UnitState& unit,
                                      int attacks_played_this_turn,
                                      bool show_attack_counter,
                                      float max_row_width) {
@@ -138,6 +138,15 @@ cocos2d::Node* createStatusBadgesRow(const battle::UnitState& unit,
         auto* pill = cocos2d::Node::create();
         pill->addChild(theme::createBoxNode(cocos2d::Size(w, kBadgeH), spec.fill, spec.border), 0);
         pill->addChild(lbl, 1);
+        const auto name = spec.text.substr(0, spec.text.find(' '));
+        for (const auto& effect : effectGlossary()) {
+            if (effect.name == name) tip->bind(pill, {w, kBadgeH}, spec.text, effect.detail);
+        }
+        if (name == "攻击") {
+            tip->bind(pill, {w, kBadgeH}, spec.text, "本回合已打出的攻击牌张数。下回合开始时清零。");
+        } else if (name == "留盾") {
+            tip->bind(pill, {w, kBadgeH}, spec.text, "自身回合开始时，按此比例保留格挡，向下取整。");
+        }
 
         if (!rows.back().empty() && cur_row_w + kGapX + w > max_row_width) {
             rows.emplace_back();
@@ -185,20 +194,110 @@ std::string phaseText(battle::BattlePhase phase, const battle::PlayerState* play
     return "";
 }
 
-void drawTargetReticle(cocos2d::DrawNode* draw, float hw, float hh, const cocos2d::Color4F& col) {
+void drawTargetReticle(cocos2d::DrawNode* draw, float hw, float hh, const cocos2d::Color4F& col,
+                       float thickness = 2.5f) {
     constexpr float kArm = 20.0f;
     // Four Slay-the-Spire style corner targeting brackets
-    draw->drawSegment(cocos2d::Vec2(-hw, hh), cocos2d::Vec2(-hw + kArm, hh), 2.5f, col);
-    draw->drawSegment(cocos2d::Vec2(-hw, hh), cocos2d::Vec2(-hw, hh - kArm), 2.5f, col);
+    draw->drawSegment(cocos2d::Vec2(-hw, hh), cocos2d::Vec2(-hw + kArm, hh), thickness, col);
+    draw->drawSegment(cocos2d::Vec2(-hw, hh), cocos2d::Vec2(-hw, hh - kArm), thickness, col);
 
-    draw->drawSegment(cocos2d::Vec2(hw, hh), cocos2d::Vec2(hw - kArm, hh), 2.5f, col);
-    draw->drawSegment(cocos2d::Vec2(hw, hh), cocos2d::Vec2(hw, hh - kArm), 2.5f, col);
+    draw->drawSegment(cocos2d::Vec2(hw, hh), cocos2d::Vec2(hw - kArm, hh), thickness, col);
+    draw->drawSegment(cocos2d::Vec2(hw, hh), cocos2d::Vec2(hw, hh - kArm), thickness, col);
 
-    draw->drawSegment(cocos2d::Vec2(-hw, -hh), cocos2d::Vec2(-hw + kArm, -hh), 2.5f, col);
-    draw->drawSegment(cocos2d::Vec2(-hw, -hh), cocos2d::Vec2(-hw, -hh + kArm), 2.5f, col);
+    draw->drawSegment(cocos2d::Vec2(-hw, -hh), cocos2d::Vec2(-hw + kArm, -hh), thickness, col);
+    draw->drawSegment(cocos2d::Vec2(-hw, -hh), cocos2d::Vec2(-hw, -hh + kArm), thickness, col);
 
-    draw->drawSegment(cocos2d::Vec2(hw, -hh), cocos2d::Vec2(hw - kArm, -hh), 2.5f, col);
-    draw->drawSegment(cocos2d::Vec2(hw, -hh), cocos2d::Vec2(hw, -hh + kArm), 2.5f, col);
+    draw->drawSegment(cocos2d::Vec2(hw, -hh), cocos2d::Vec2(hw - kArm, -hh), thickness, col);
+    draw->drawSegment(cocos2d::Vec2(hw, -hh), cocos2d::Vec2(hw, -hh + kArm), thickness, col);
+}
+
+void drawTargetReticleRect(cocos2d::DrawNode* draw, const cocos2d::Rect& rect,
+                           const cocos2d::Color4F& col, float thickness = 3.0f) {
+    const cocos2d::Vec2 c(rect.getMidX(), rect.getMidY());
+    const float hw = rect.size.width * 0.5f;
+    const float hh = rect.size.height * 0.5f;
+    constexpr float kArm = 22.0f;
+    draw->drawSegment(c + cocos2d::Vec2(-hw, hh), c + cocos2d::Vec2(-hw + kArm, hh), thickness, col);
+    draw->drawSegment(c + cocos2d::Vec2(-hw, hh), c + cocos2d::Vec2(-hw, hh - kArm), thickness, col);
+    draw->drawSegment(c + cocos2d::Vec2(hw, hh), c + cocos2d::Vec2(hw - kArm, hh), thickness, col);
+    draw->drawSegment(c + cocos2d::Vec2(hw, hh), c + cocos2d::Vec2(hw, hh - kArm), thickness, col);
+    draw->drawSegment(c + cocos2d::Vec2(-hw, -hh), c + cocos2d::Vec2(-hw + kArm, -hh), thickness, col);
+    draw->drawSegment(c + cocos2d::Vec2(-hw, -hh), c + cocos2d::Vec2(-hw, -hh + kArm), thickness, col);
+    draw->drawSegment(c + cocos2d::Vec2(hw, -hh), c + cocos2d::Vec2(hw - kArm, -hh), thickness, col);
+    draw->drawSegment(c + cocos2d::Vec2(hw, -hh), c + cocos2d::Vec2(hw, -hh + kArm), thickness, col);
+}
+
+void drawChevronPiece(cocos2d::DrawNode* draw, const cocos2d::Vec2& tip,
+                      const cocos2d::Vec2& left, const cocos2d::Vec2& notch,
+                      const cocos2d::Vec2& right, const cocos2d::Color4F& fill,
+                      const cocos2d::Color4F& border, float border_w) {
+    // Split concave chevron into two convex triangles so DrawNode renders cleanly.
+    draw->drawTriangle(tip, left, notch, fill);
+    draw->drawTriangle(tip, notch, right, fill);
+    draw->drawSegment(tip, left, border_w, border);
+    draw->drawSegment(left, notch, border_w, border);
+    draw->drawSegment(notch, right, border_w, border);
+    draw->drawSegment(right, tip, border_w, border);
+}
+
+void drawTargetingArrow(cocos2d::DrawNode* draw, const cocos2d::Vec2& start,
+                        const cocos2d::Vec2& end, bool locked) {
+    const float dist = start.distance(end);
+    if (dist < 18.0f) {
+        return;
+    }
+    const float lift = std::clamp(dist * 0.42f, 95.0f, 235.0f);
+    const cocos2d::Vec2 ctrl(start.x * 0.40f + end.x * 0.60f, std::max(start.y, end.y) + lift);
+
+    const auto eval = [&](float t) {
+        const float u = 1.0f - t;
+        return start * (u * u) + ctrl * (2.0f * u * t) + end * (t * t);
+    };
+    const auto tangent = [&](float t) {
+        cocos2d::Vec2 d = (ctrl - start) * (2.0f * (1.0f - t)) + (end - ctrl) * (2.0f * t);
+        if (d.lengthSquared() < 1e-4f) {
+            return cocos2d::Vec2(0.0f, 1.0f);
+        }
+        d.normalize();
+        return d;
+    };
+
+    const cocos2d::Color4F fill = locked ? cocos2d::Color4F(0.84f, 0.16f, 0.18f, 0.96f)
+                                         : cocos2d::Color4F(0.76f, 0.78f, 0.82f, 0.92f);
+    const cocos2d::Color4F border = locked ? cocos2d::Color4F(0.24f, 0.04f, 0.06f, 1.0f)
+                                           : cocos2d::Color4F(0.18f, 0.20f, 0.25f, 1.0f);
+
+    constexpr int kSegments = 16;
+    for (int i = 1; i < kSegments; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(kSegments);
+        const cocos2d::Vec2 p = eval(t);
+        const cocos2d::Vec2 dir = tangent(t);
+        const cocos2d::Vec2 perp(-dir.y, dir.x);
+        const float scale = 0.60f + 0.50f * t;
+        const float len = 14.5f * scale;
+        const float wid = 12.0f * scale;
+        const float notch_back = 4.5f * scale;
+        drawChevronPiece(draw, p + dir * len, p - dir * (len * 0.45f) + perp * wid,
+                         p - dir * notch_back, p - dir * (len * 0.45f) - perp * wid, fill, border,
+                         1.5f);
+    }
+
+    const cocos2d::Vec2 dir = tangent(1.0f);
+    const cocos2d::Vec2 perp(-dir.y, dir.x);
+    drawChevronPiece(draw, end + dir * 10.0f, end - dir * 24.0f + perp * 23.0f,
+                     end - dir * 13.0f, end - dir * 24.0f - perp * 23.0f, fill, border, 2.0f);
+}
+
+void drawDashedPlayLine(cocos2d::DrawNode* draw, float left_x, float right_x, float y,
+                        bool active) {
+    const cocos2d::Color4F col = active ? cocos2d::Color4F(0.95f, 0.80f, 0.36f, 0.55f)
+                                        : cocos2d::Color4F(0.68f, 0.72f, 0.80f, 0.32f);
+    constexpr float kDash = 18.0f;
+    constexpr float kGap = 12.0f;
+    for (float x = left_x; x < right_x; x += kDash + kGap) {
+        draw->drawSegment(cocos2d::Vec2(x, y), cocos2d::Vec2(std::min(x + kDash, right_x), y),
+                          active ? 2.0f : 1.4f, col);
+    }
 }
 
 }  // namespace
@@ -236,6 +335,8 @@ bool BattleScene::initWithSession(std::shared_ptr<IBattleSession> session,
                         return card.id == *selected_card_id_;
                     })) {
                     selected_card_id_.reset();
+                    card_is_dragging_ = false;
+                    hovered_enemy_id_.reset();
                 }
             }
             const bool idle = pending_steps_.empty();
@@ -320,7 +421,7 @@ void BattleScene::buildStaticLayout() {
     feedback_bg->setPosition(feedback_pos);
     addChild(feedback_bg, 7);
     feedback_label_ = theme::createStyledLabel(
-        "单体牌选中后点击敌人，其他牌点击即可打出。", 16.0f, theme::kTextGold, true);
+        "拖动或点击手牌瞄准打出  ·  右键 / Esc 取消", 16.0f, theme::kTextGold, true);
     feedback_label_->setDimensions(438.0f, 42.0f);
     feedback_label_->setAlignment(cocos2d::TextHAlignment::CENTER, cocos2d::TextVAlignment::CENTER);
     feedback_label_->setPosition(feedback_pos);
@@ -331,7 +432,16 @@ void BattleScene::buildStaticLayout() {
     enemies_layer_ = cocos2d::Node::create();
     hand_layer_ = cocos2d::Node::create();
     fx_layer_ = cocos2d::Node::create();
-    pile_overlay_layer_ = cocos2d::Node::create();
+    targeting_layer_ = cocos2d::Node::create();
+    targeting_draw_ = cocos2d::DrawNode::create();
+    targeting_layer_->addChild(targeting_draw_, 1);
+    play_zone_hint_ = theme::createStyledLabel(
+        "↑ 移至此区域松开或点击打出  ·  右键 / Esc 取消", 15.0f, theme::kTextGold, true);
+    play_zone_hint_->setPosition(cocos2d::Vec2(origin.x + visible_size.width * 0.5f, playZoneY() + 18.0f));
+    play_zone_hint_->setVisible(false);
+    targeting_layer_->addChild(play_zone_hint_, 2);
+    effect_tip_ = theme::EffectTip::create();
+    modal_layer_ = cocos2d::Node::create();
     overlay_layer_ = cocos2d::Node::create();
 
     addChild(players_layer_, 3);
@@ -339,8 +449,12 @@ void BattleScene::buildStaticLayout() {
     addChild(hand_layer_, 6);
     addChild(hud_layer_, 7);
     addChild(fx_layer_, 12);
-    addChild(pile_overlay_layer_, 22);
+    addChild(targeting_layer_, 15);
+    addChild(effect_tip_, 20);
+    addChild(modal_layer_, 22);
     addChild(overlay_layer_, 25);
+
+    setupCardInteractionListeners();
 }
 
 void BattleScene::refreshAll() {
@@ -350,6 +464,9 @@ void BattleScene::refreshAll() {
 
     unit_positions_.clear();
     unit_sprites_.clear();
+    enemy_hit_boxes_.clear();
+    local_player_hit_box_.reset();
+    hand_card_nodes_.clear();
 
     display_ = session_->getState();
     const auto& log = session_->getLog();
@@ -383,8 +500,16 @@ void BattleScene::refreshAll() {
     rebuildEnemies();
     rebuildHandAndControls();
     rebuildBattleLog();
-    rebuildPileOverlay();
+    rebuildModal();
     rebuildFinishOverlay();
+
+    if (selected_card_id_.has_value() && findHandCard(*selected_card_id_) != nullptr &&
+        !session_->isFinished() && active_modal_ == BattleModal::None) {
+        rebuildActiveCardNode();
+        updateTargetingVisuals();
+    } else {
+        cancelCardSelection(false);
+    }
 }
 
 void BattleScene::rebuildTopHud() {
@@ -451,6 +576,12 @@ void BattleScene::rebuildTopHud() {
         }
     }
 
+    auto* effects = theme::createActionButton(
+        "效果说明", cocos2d::Size(98, 34), theme::kPanelFillSoft, theme::kPanelBorder,
+        theme::kTextBlue, 14, [this]() { openModal(BattleModal::Effects); });
+    effects->setPosition(origin.x + visible_size.width - 308, hud_y);
+    hud_layer_->addChild(effects);
+
     auto* log_btn = theme::createActionButton(
         log_visible_ ? "隐藏日志" : "显示日志", cocos2d::Size(98.0f, 34.0f),
         theme::kPanelFillSoft, theme::kPanelBorder, theme::kTextGold, 14.0f, [this]() {
@@ -514,6 +645,10 @@ void BattleScene::rebuildPlayers() {
             unit_sprites_[player.unit.id] = sprite;
         }
         unit_positions_[player.unit.id] = cocos2d::Vec2(x, y);
+        if (is_local && !dead) {
+            local_player_hit_box_ = cocos2d::Rect(
+                x - sprite_dim * 0.50f, y - sprite_dim * 0.48f, sprite_dim, sprite_dim);
+        }
 
         // Nameplate above hero in co-op (or subtle nameplate)
         std::string label_str = resolveUnitName(player.unit.id);
@@ -538,21 +673,29 @@ void BattleScene::rebuildPlayers() {
         const float status_y = -sprite_dim * 0.48f - 44.0f;
         const bool show_atk = hasAttackCounterRelic(player.relics) || player.attacksPlayedThisTurn > 0;
         auto* badges = createStatusBadgesRow(
-            player.unit, player.attacksPlayedThisTurn, show_atk, two_players ? 160.0f : 344.0f);
+            effect_tip_, player.unit, player.attacksPlayedThisTurn, show_atk,
+            two_players ? 160.0f : 344.0f);
         badges->setPosition(cocos2d::Vec2(0.0f, status_y));
         unit_node->addChild(badges, 4);
 
         // Active Powers line when the player has played Power cards
         if (!player.activePowers.empty()) {
             std::string powers_str = "能力：";
+            std::string details;
             for (std::size_t p_idx = 0; p_idx < player.activePowers.size(); ++p_idx) {
                 if (p_idx > 0) {
                     powers_str += "、";
                 }
-                powers_str += resolveCardName(player.activePowers[p_idx].definitionId);
+                const auto& id = player.activePowers[p_idx].definitionId;
+                powers_str += resolveCardName(id);
+                if (const auto info = session_->findCardInfo(id)) {
+                    if (!details.empty()) details += "\n";
+                    details += info->name + "  ·  " + info->description;
+                }
             }
             auto* pwr_lbl = theme::createStyledLabel(powers_str, 12.5f, theme::kTextPurple, true);
             pwr_lbl->setPosition(cocos2d::Vec2(0.0f, sprite_dim * 0.52f + 32.0f));
+            effect_tip_->bind(pwr_lbl, pwr_lbl->getContentSize(), "已生效的能力", details);
             unit_node->addChild(pwr_lbl, 4);
         }
 
@@ -562,6 +705,7 @@ void BattleScene::rebuildPlayers() {
 
 void BattleScene::rebuildEnemies() {
     enemies_layer_->removeAllChildren();
+    enemy_hit_boxes_.clear();
     const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
     const auto& enemies = display_.enemies;
     if (enemies.empty()) {
@@ -597,8 +741,8 @@ void BattleScene::rebuildEnemies() {
                                 cocos2d::Color4F(0.0f, 0.0f, 0.0f, 0.58f));
         unit_node->addChild(shadow, 0);
 
-        // Golden Slay-the-Spire corner targeting reticle when targeted!
-        if (targeted && !dead) {
+        // Golden Slay-the-Spire corner targeting reticle when idle-locked.
+        if (!selected_card_id_.has_value() && targeted && !dead) {
             auto* reticle = cocos2d::DrawNode::create();
             drawTargetReticle(reticle, sprite_dim * 0.52f, sprite_dim * 0.50f, theme::kGoldBorder);
             unit_node->addChild(reticle, 4);
@@ -621,6 +765,11 @@ void BattleScene::rebuildEnemies() {
             unit_sprites_[enemy.unit.id] = sprite;
         }
         unit_positions_[enemy.unit.id] = cocos2d::Vec2(x, y);
+        if (!dead) {
+            enemy_hit_boxes_[enemy.unit.id] = cocos2d::Rect(
+                x - (sprite_dim * 0.52f + 14.0f), y - (sprite_dim * 0.50f + 32.0f),
+                sprite_dim * 1.04f + 28.0f, sprite_dim * 1.02f + 64.0f);
+        }
 
         if (!dead && enemy.intent) {
             const auto& intent = *enemy.intent;
@@ -692,7 +841,8 @@ void BattleScene::rebuildEnemies() {
         unit_node->addChild(name_lbl, 3);
 
         if (!dead) {
-            auto* badges = createStatusBadgesRow(enemy.unit, 0, false, count == 1 ? 230.0f : 196.0f);
+            auto* badges = createStatusBadgesRow(effect_tip_, enemy.unit, 0, false,
+                                                count == 1 ? 230.0f : 196.0f);
             badges->setPosition(cocos2d::Vec2(0.0f, -sprite_dim * 0.46f - 70.0f));
             unit_node->addChild(badges, 4);
         }
@@ -708,6 +858,7 @@ void BattleScene::rebuildEnemies() {
 
 void BattleScene::rebuildHandAndControls() {
     hand_layer_->removeAllChildren();
+    hand_card_nodes_.clear();
     const auto visible_size = cocos2d::Director::getInstance()->getVisibleSize();
     const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
     const auto* local_player = localPlayer();
@@ -726,6 +877,9 @@ void BattleScene::rebuildHandAndControls() {
         std::to_string(local_player->energy) + "/" + std::to_string(display_.rules.energyPerTurn),
         26.0f, local_player->energy > 0 ? theme::kTextPrimary : theme::kTextRed, true);
     orb_root->addChild(energy_lbl, 2);
+    auto* energy_title = theme::createStyledLabel("能量", 17.0f, theme::kTextGold);
+    energy_title->setPositionY(60);
+    orb_root->addChild(energy_title, 2);
     hand_layer_->addChild(orb_root, 5);
 
     // Draw pile clickable button underneath energy orb
@@ -745,7 +899,7 @@ void BattleScene::rebuildHandAndControls() {
     draw_lbl->setPosition(cocos2d::Vec2(20.0f, 0.0f));
     draw_node->addChild(draw_lbl);
     theme::attachCenteredClickHandler(
-        draw_node, draw_btn_size, [this]() { openPileModal(PileModal::DrawPile); });
+        draw_node, draw_btn_size, [this]() { openModal(BattleModal::DrawPile); });
     hand_layer_->addChild(draw_node, 5);
 
     // Bottom-Right: Classic bronze-gold End Turn button + clickable Discard/Exhaust pile buttons
@@ -760,7 +914,7 @@ void BattleScene::rebuildHandAndControls() {
     auto* discard_btn = theme::createActionButton(
         "弃牌堆 " + std::to_string(local_player->discardPile.size()), cocos2d::Size(156.0f, 38.0f),
         cocos2d::Color4F(0.14f, 0.13f, 0.19f, 0.90f), theme::kPanelBorder, theme::kTextPrimary,
-        15.0f, [this]() { openPileModal(PileModal::DiscardPile); });
+        15.0f, [this]() { openModal(BattleModal::DiscardPile); });
     discard_btn->setPosition(
         cocos2d::Vec2(origin.x + visible_size.width - 96.0f, origin.y + 92.0f));
     hand_layer_->addChild(discard_btn, 5);
@@ -768,7 +922,7 @@ void BattleScene::rebuildHandAndControls() {
     auto* exhaust_btn = theme::createActionButton(
         "消耗堆 " + std::to_string(local_player->exhaustPile.size()), cocos2d::Size(156.0f, 34.0f),
         cocos2d::Color4F(0.18f, 0.11f, 0.14f, 0.88f), theme::kPanelBorder, theme::kTextSecondary,
-        14.0f, [this]() { openPileModal(PileModal::ExhaustPile); });
+        14.0f, [this]() { openModal(BattleModal::ExhaustPile); });
     exhaust_btn->setPosition(
         cocos2d::Vec2(origin.x + visible_size.width - 96.0f, origin.y + 46.0f));
     hand_layer_->addChild(exhaust_btn, 5);
@@ -800,6 +954,26 @@ void BattleScene::rebuildHandAndControls() {
         render.id = inst.definitionId;
         render.name = info.has_value() ? info->name : inst.definitionId;
         render.description = info.has_value() ? info->description : "";
+        if (const auto preview =
+                session_->previewCard(inst.definitionId, display_, selected_enemy_id_);
+            preview.has_value()) {
+            render.description = preview->description;
+            render.tooltipText = preview->tooltip;
+            switch (preview->trend) {
+                case CardValueTrend::Buffed:
+                    render.descriptionColor = theme::kTextGreen;
+                    break;
+                case CardValueTrend::Debuffed:
+                    render.descriptionColor = theme::kTextRed;
+                    break;
+                case CardValueTrend::Mixed:
+                    render.descriptionColor = theme::kTextGold;
+                    break;
+                case CardValueTrend::Normal:
+                    render.descriptionColor = theme::kTextPrimary;
+                    break;
+            }
+        }
         if (info.has_value() && !info->ownerCharacterId.empty()) {
             render.ownerCharacterId = info->ownerCharacterId;
         } else if (isStarterBasicCard(inst.definitionId)) {
@@ -815,24 +989,56 @@ void BattleScene::rebuildHandAndControls() {
         render.selected = selected;
 
         const float offset = static_cast<float>(i) - mid_idx;
-        const float fan_angle = selected ? 0.0f : offset * (n <= 5 ? 2.6f : 1.7f);
-        const float arch_y = selected ? 28.0f : -(offset * offset) * 2.2f;
-        const float scale = selected ? std::min(0.76f, base_scale + 0.17f) : base_scale;
+        const float fan_angle = offset * (n <= 5 ? 2.6f : 1.7f);
+        const float arch_y = -(offset * offset) * 2.2f;
 
-        auto* card = theme::createSpireCardNode(render, scale);
+        auto* card = theme::createSpireCardNode(render, base_scale, effect_tip_);
         card->setPosition(cocos2d::Vec2(center_x + offset * card_spacing, origin.y + 114.0f + arch_y));
         card->setRotation(fan_angle);
+        if (selected) {
+            card->setVisible(false);
+        }
 
         const battle::CardInstanceId inst_id = inst.id;
-        theme::attachCenteredClickHandler(
-            card, cocos2d::Size(236.0f, 336.0f), [this, inst_id]() { onCardClicked(inst_id); });
+        auto* touch_listener = cocos2d::EventListenerTouchOneByOne::create();
+        touch_listener->setSwallowTouches(true);
+        touch_listener->onTouchBegan = [this, card, inst_id](cocos2d::Touch* touch,
+                                                             cocos2d::Event*) -> bool {
+            if (!card->isVisible() || selected_card_id_.has_value() || !pending_steps_.empty() ||
+                active_modal_ != BattleModal::None || session_->isFinished()) {
+                return false;
+            }
+            const cocos2d::Vec2 local = card->convertToNodeSpace(touch->getLocation());
+            if (local.x >= -118.0f && local.x <= 118.0f && local.y >= -168.0f && local.y <= 168.0f) {
+                beginCardPickup(inst_id, touch->getLocation());
+                return true;
+            }
+            return false;
+        };
+        touch_listener->onTouchMoved = [this, inst_id](cocos2d::Touch* touch, cocos2d::Event*) {
+            if (selected_card_id_.has_value() && *selected_card_id_ == inst_id && card_is_dragging_) {
+                updatePointerPos(touch->getLocation());
+            }
+        };
+        touch_listener->onTouchEnded = [this, inst_id](cocos2d::Touch* touch, cocos2d::Event*) {
+            if (selected_card_id_.has_value() && *selected_card_id_ == inst_id && card_is_dragging_) {
+                finishCardInteraction(touch->getLocation(), true);
+            }
+        };
+        touch_listener->onTouchCancelled = [this, inst_id](cocos2d::Touch*, cocos2d::Event*) {
+            if (selected_card_id_.has_value() && *selected_card_id_ == inst_id && card_is_dragging_) {
+                cancelCardSelection(false);
+            }
+        };
+        getEventDispatcher()->addEventListenerWithSceneGraphPriority(touch_listener, card);
 
-        hand_layer_->addChild(card, selected ? 30 : static_cast<int>(i) + 1);
+        hand_card_nodes_[inst_id] = card;
+        hand_layer_->addChild(card, static_cast<int>(i) + 1);
     }
 }
 
 void BattleScene::rebuildBattleLog() {
-    if (log_scroll_ == nullptr) {
+    if (!log_visible_ || log_scroll_ == nullptr) {
         return;
     }
     log_scroll_->removeAllChildren();
@@ -887,18 +1093,20 @@ void BattleScene::rebuildBattleLog() {
     log_scroll_->jumpToBottom();
 }
 
-void BattleScene::openPileModal(PileModal modal) {
+void BattleScene::openModal(BattleModal modal) {
     if (!pending_steps_.empty()) return;
-    active_pile_modal_ = (active_pile_modal_ == modal) ? PileModal::None : modal;
-    rebuildPileOverlay();
+    cancelCardSelection(false);
+    active_modal_ = (active_modal_ == modal) ? BattleModal::None : modal;
+    rebuildModal();
 }
 
-void BattleScene::rebuildPileOverlay() {
-    if (pile_overlay_layer_ == nullptr) {
+void BattleScene::rebuildModal() {
+    if (modal_layer_ == nullptr) {
         return;
     }
-    pile_overlay_layer_->removeAllChildren();
-    if (active_pile_modal_ == PileModal::None || !session_) {
+    modal_layer_->removeAllChildren();
+    effect_tip_->setVisible(false);
+    if (active_modal_ == BattleModal::None || !session_) {
         return;
     }
 
@@ -910,23 +1118,27 @@ void BattleScene::rebuildPileOverlay() {
     const std::vector<battle::CardInstance>* pile = nullptr;
     std::string title;
     std::string subtitle;
-    switch (active_pile_modal_) {
-        case PileModal::DrawPile:
+    switch (active_modal_) {
+        case BattleModal::DrawPile:
             pile = &local_player->drawPile;
             title = "抽牌堆（共 " + std::to_string(pile->size()) + " 张）";
             subtitle = "抽牌堆为空时将自动洗混弃牌堆补入；以下展示本堆剩余卡牌";
             break;
-        case PileModal::DiscardPile:
+        case BattleModal::DiscardPile:
             pile = &local_player->discardPile;
             title = "弃牌堆（共 " + std::to_string(pile->size()) + " 张）";
             subtitle = "已打出与回合末弃置的卡牌会进入弃牌堆，待下次洗牌重抽";
             break;
-        case PileModal::ExhaustPile:
+        case BattleModal::ExhaustPile:
             pile = &local_player->exhaustPile;
             title = "消耗堆（共 " + std::to_string(pile->size()) + " 张）";
             subtitle = "本场战斗中已消耗的卡牌（本场不会再洗回抽牌堆）";
             break;
-        case PileModal::None:
+        case BattleModal::Effects:
+            title = "效果说明";
+            subtitle = "鼠标悬停在卡牌、状态或已生效的能力上，也能查看说明。";
+            break;
+        case BattleModal::None:
             return;
     }
 
@@ -936,25 +1148,53 @@ void BattleScene::rebuildPileOverlay() {
     const float cy = origin.y + visible_size.height * 0.5f;
 
     auto* dimmer = cocos2d::LayerColor::create(cocos2d::Color4B(6, 8, 12, 212));
-    pile_overlay_layer_->addChild(dimmer, 0);
+    modal_layer_->addChild(dimmer, 0);
 
     auto* blocker = cocos2d::EventListenerTouchOneByOne::create();
     blocker->setSwallowTouches(true);
     blocker->onTouchBegan = [](cocos2d::Touch*, cocos2d::Event*) { return true; };
     dimmer->getEventDispatcher()->addEventListenerWithSceneGraphPriority(blocker, dimmer);
+    auto* mouse = cocos2d::EventListenerMouse::create();
+    mouse->onMouseMove = [](cocos2d::EventMouse* event) { event->stopPropagation(); };
+    getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, dimmer);
 
     auto* heading = theme::createStyledLabel(title, 30.0f, theme::kTextGold, true);
     heading->setPosition(cocos2d::Vec2(cx, origin.y + visible_size.height - 50.0f));
-    pile_overlay_layer_->addChild(heading, 2);
+    modal_layer_->addChild(heading, 2);
 
     auto* sub_lbl = theme::createStyledLabel(subtitle, 16.0f, theme::kTextSecondary, true);
     sub_lbl->setPosition(cocos2d::Vec2(cx, origin.y + visible_size.height - 86.0f));
-    pile_overlay_layer_->addChild(sub_lbl, 2);
+    modal_layer_->addChild(sub_lbl, 2);
 
-    if (pile->empty()) {
+    if (active_modal_ == BattleModal::Effects) {
+        const auto& effects = effectGlossary();
+        const std::size_t rows = (effects.size() + 1) / 2;
+        for (float dx : {-283.0f, 283.0f}) {
+            auto* panel = theme::createBoxNode({546, 510}, theme::kPanelFill, theme::kPanelBorder);
+            panel->setPosition(cx + dx, cy - 15);
+            for (std::size_t i = 1; i < rows; ++i) {
+                const float y = 255 - i * 85.0f;
+                panel->drawSegment({-249, y}, {249, y}, 0.6f, {0.46f, 0.43f, 0.36f, 0.6f});
+            }
+            modal_layer_->addChild(panel, 1);
+        }
+        for (std::size_t i = 0; i < effects.size(); ++i) {
+            auto* row = cocos2d::Node::create();
+            row->setPosition(cx + (i < rows ? -283 : 283), cy + 197.5f - (i % rows) * 85.0f);
+            auto* name = theme::createStyledLabel(effects[i].name, 20, theme::kTextGold);
+            name->setPositionX(-221);
+            row->addChild(name);
+            auto* detail = theme::createStyledLabel(effects[i].detail, 17, theme::kTextPrimary, false);
+            detail->setDimensions(434, 70);
+            detail->setAlignment(cocos2d::TextHAlignment::LEFT, cocos2d::TextVAlignment::CENTER);
+            detail->setPositionX(42);
+            row->addChild(detail);
+            modal_layer_->addChild(row, 2);
+        }
+    } else if (pile->empty()) {
         auto* empty_lbl = theme::createStyledLabel("当前牌堆为空", 24.0f, theme::kTextSecondary, true);
         empty_lbl->setPosition(cocos2d::Vec2(cx, cy));
-        pile_overlay_layer_->addChild(empty_lbl, 2);
+        modal_layer_->addChild(empty_lbl, 2);
     } else {
         auto* scroll = cocos2d::ui::ScrollView::create();
         scroll->setDirection(cocos2d::ui::ScrollView::Direction::VERTICAL);
@@ -971,7 +1211,7 @@ void BattleScene::rebuildPileOverlay() {
         // Display in clean sorted order by definitionId for draw pile (like Slay the Spire),
         // or chronological order for discard/exhaust piles.
         std::vector<battle::CardInstance> display_cards = *pile;
-        if (active_pile_modal_ == PileModal::DrawPile) {
+        if (active_modal_ == BattleModal::DrawPile) {
             std::sort(display_cards.begin(), display_cards.end(),
                       [](const battle::CardInstance& a, const battle::CardInstance& b) {
                           return a.definitionId < b.definitionId;
@@ -982,6 +1222,8 @@ void BattleScene::rebuildPileOverlay() {
         const float inner_h = std::max(500.0f, static_cast<float>(rows) * kCellH + 20.0f);
         scroll->setInnerContainerSize(cocos2d::Size(1020.0f, inner_h));
 
+        auto* tip = theme::EffectTip::create();
+        modal_layer_->addChild(tip, 5);
         for (std::size_t i = 0; i < display_cards.size(); ++i) {
             const auto& inst = display_cards[i];
             const auto info = session_->findCardInfo(inst.definitionId);
@@ -1002,7 +1244,7 @@ void BattleScene::rebuildPileOverlay() {
             render.exhaust = info.has_value() && info->exhaust;
             render.affordable = true;
 
-            auto* card_node = theme::createSpireCardNode(render, kCardScale);
+            auto* card_node = theme::createSpireCardNode(render, kCardScale, tip, scroll);
             const int col = static_cast<int>(i % kCols);
             const int row = static_cast<int>(i / kCols);
             const float x = 112.0f + static_cast<float>(col) * kCellW;
@@ -1010,14 +1252,14 @@ void BattleScene::rebuildPileOverlay() {
             card_node->setPosition(cocos2d::Vec2(x, y));
             scroll->addChild(card_node);
         }
-        pile_overlay_layer_->addChild(scroll, 2);
+        modal_layer_->addChild(scroll, 2);
     }
 
     auto* close_btn = theme::createActionButton(
         "返回战斗", cocos2d::Size(196.0f, 46.0f), theme::kCrimsonFill, theme::kGoldBorder,
-        theme::kTextPrimary, 19.0f, [this]() { openPileModal(PileModal::None); });
+        theme::kTextPrimary, 19.0f, [this]() { openModal(BattleModal::None); });
     close_btn->setPosition(cocos2d::Vec2(cx, origin.y + 44.0f));
-    pile_overlay_layer_->addChild(close_btn, 3);
+    modal_layer_->addChild(close_btn, 3);
 }
 
 void BattleScene::rebuildFinishOverlay() {
@@ -1120,11 +1362,16 @@ void BattleScene::presentNextStep() {
     } else {
         // The session may already be on the next turn. Keep the previous view
         // and advance it only as far as the action being presented.
-        active_pile_modal_ = PileModal::None;
-        pile_overlay_layer_->removeAllChildren();
+        active_modal_ = BattleModal::None;
+        cancelCardSelection(false);
+        effect_tip_->setVisible(false);
+        modal_layer_->removeAllChildren();
         hand_layer_->removeAllChildren();
+        hand_card_nodes_.clear();
         unit_positions_.clear();
         unit_sprites_.clear();
+        enemy_hit_boxes_.clear();
+        local_player_hit_box_.reset();
         applyCombatDisplay(display_, step);
         if (!step.events.empty()) visible_sequence_ = step.events.back().sequence;
         rebuildTopHud();
@@ -1275,67 +1522,412 @@ void BattleScene::playEventEffects(const std::vector<battle::BattleEvent>& event
     }
 }
 
-void BattleScene::onCardClicked(battle::CardInstanceId instance_id) {
-    if (!pending_steps_.empty()) return;
-    const auto* local_player = localPlayer();
-    if (local_player == nullptr || local_player->unit.hp == 0) {
-        return;
-    }
+float BattleScene::playZoneY() const {
+    return cocos2d::Director::getInstance()->getVisibleOrigin().y + 258.0f;
+}
 
-    const battle::CardInstance* clicked = nullptr;
+const battle::CardInstance* BattleScene::findHandCard(battle::CardInstanceId id) const {
+    const auto* local_player = localPlayer();
+    if (local_player == nullptr) {
+        return nullptr;
+    }
     for (const auto& inst : local_player->hand) {
-        if (inst.id == instance_id) {
-            clicked = &inst;
-            break;
+        if (inst.id == id) {
+            return &inst;
         }
     }
-    if (clicked == nullptr) {
+    return nullptr;
+}
+
+std::optional<battle::EntityId> BattleScene::enemyAtPoint(const cocos2d::Vec2& point) const {
+    for (const auto& [enemy_id, rect] : enemy_hit_boxes_) {
+        if (rect.containsPoint(point)) {
+            return enemy_id;
+        }
+    }
+    return std::nullopt;
+}
+
+void BattleScene::setupCardInteractionListeners() {
+    // 1. Click-held confirmation / cancellation layer (only swallows touches when a card is active
+    //    and no longer held by the initial drag gesture).
+    auto* confirm_touch = cocos2d::EventListenerTouchOneByOne::create();
+    confirm_touch->setSwallowTouches(true);
+    confirm_touch->onTouchBegan = [this](cocos2d::Touch* touch, cocos2d::Event*) -> bool {
+        if (!selected_card_id_.has_value() || card_is_dragging_ || !pending_steps_.empty() ||
+            active_modal_ != BattleModal::None || session_->isFinished()) {
+            return false;
+        }
+        updatePointerPos(touch->getLocation());
+        return true;
+    };
+    confirm_touch->onTouchMoved = [this](cocos2d::Touch* touch, cocos2d::Event*) {
+        if (selected_card_id_.has_value() && !card_is_dragging_) {
+            updatePointerPos(touch->getLocation());
+        }
+    };
+    confirm_touch->onTouchEnded = [this](cocos2d::Touch* touch, cocos2d::Event*) {
+        if (selected_card_id_.has_value() && !card_is_dragging_) {
+            finishCardInteraction(touch->getLocation(), false);
+        }
+    };
+    confirm_touch->onTouchCancelled = [this](cocos2d::Touch*, cocos2d::Event*) {
+        if (selected_card_id_.has_value() && !card_is_dragging_) {
+            cancelCardSelection(false);
+        }
+    };
+    getEventDispatcher()->addEventListenerWithSceneGraphPriority(confirm_touch, targeting_layer_);
+
+    // 2. Mouse hover tracking (aiming arrow / dragged card follow) + Right-click instant cancel.
+    auto* mouse = cocos2d::EventListenerMouse::create();
+    mouse->onMouseMove = [this](cocos2d::EventMouse* event) {
+        if (!selected_card_id_.has_value()) {
+            return;
+        }
+        if (effect_tip_ != nullptr) {
+            effect_tip_->setVisible(false);
+        }
+        updatePointerPos(cocos2d::Vec2(event->getCursorX(), event->getCursorY()));
+    };
+    mouse->onMouseDown = [this](cocos2d::EventMouse* event) {
+        if (event->getMouseButton() == cocos2d::EventMouse::MouseButton::BUTTON_RIGHT &&
+            selected_card_id_.has_value()) {
+            cancelCardSelection(true);
+        }
+    };
+    getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, targeting_layer_);
+
+    // 3. Escape key cancels card selection (or closes open modal).
+    auto* keyboard = cocos2d::EventListenerKeyboard::create();
+    keyboard->onKeyPressed = [this](cocos2d::EventKeyboard::KeyCode key, cocos2d::Event*) {
+        if (key != cocos2d::EventKeyboard::KeyCode::KEY_ESCAPE) {
+            return;
+        }
+        if (selected_card_id_.has_value()) {
+            cancelCardSelection(true);
+        } else if (active_modal_ != BattleModal::None) {
+            openModal(BattleModal::None);
+        }
+    };
+    getEventDispatcher()->addEventListenerWithSceneGraphPriority(keyboard, this);
+}
+
+void BattleScene::beginCardPickup(battle::CardInstanceId instance_id,
+                                  const cocos2d::Vec2& pointer_pos) {
+    const auto* local_player = localPlayer();
+    const auto* card = findHandCard(instance_id);
+    if (local_player == nullptr || local_player->unit.hp == 0 || card == nullptr) {
+        return;
+    }
+    const auto info = session_->findCardInfo(card->definitionId);
+    if (!info.has_value()) {
         return;
     }
 
-    const auto info = session_->findCardInfo(clicked->definitionId);
-    const bool needs_enemy =
-        info.has_value() && info->targetType == battle::TargetType::SingleEnemy;
-
-    if (!needs_enemy) {
-        battle::BattleCommand cmd;
-        cmd.playerId = session_->getLocalPlayerId();
-        cmd.operation = battle::PlayCard{instance_id, std::nullopt};
-        submitBattleCommand(cmd);
-        return;
-    }
-
-    if (selected_card_id_.has_value() && *selected_card_id_ == instance_id) {
-        battle::BattleCommand cmd;
-        cmd.playerId = session_->getLocalPlayerId();
-        cmd.operation = battle::PlayCard{instance_id, selected_enemy_id_};
-        submitBattleCommand(cmd);
-        return;
+    if (effect_tip_ != nullptr) {
+        effect_tip_->setVisible(false);
     }
 
     selected_card_id_ = instance_id;
-    showFeedback("已选中《" + info->name + "》，点击敌人或再点一次出牌。", false);
-    rebuildHandAndControls();
+    card_is_single_target_ = (info->targetType == battle::TargetType::SingleEnemy);
+    card_targets_all_enemies_ = info->targetsAllEnemies;
+    card_is_dragging_ = true;
+    card_press_pos_ = pointer_pos;
+    pointer_pos_ = pointer_pos;
+    hovered_enemy_id_ = card_is_single_target_ ? enemyAtPoint(pointer_pos) : std::nullopt;
+    active_card_preview_enemy_id_ = hovered_enemy_id_;
+    active_card_in_play_zone_ = (!card_is_single_target_ && pointer_pos.y >= playZoneY());
+
+    // Hide the fanned copy in-place (do not destroy it while its touch listener owns the drag).
+    auto it = hand_card_nodes_.find(instance_id);
+    if (it != hand_card_nodes_.end() && it->second != nullptr) {
+        it->second->setVisible(false);
+    }
+
+    rebuildEnemies();
+    rebuildActiveCardNode();
+    updateTargetingVisuals();
 }
 
-void BattleScene::onEnemyClicked(battle::EntityId enemy_id) {
-    if (!pending_steps_.empty()) return;
-    if (selected_card_id_.has_value()) {
-        battle::BattleCommand cmd;
-        cmd.playerId = session_->getLocalPlayerId();
-        cmd.operation = battle::PlayCard{*selected_card_id_, enemy_id};
-        submitBattleCommand(cmd);
+void BattleScene::updatePointerPos(const cocos2d::Vec2& pointer_pos) {
+    pointer_pos_ = pointer_pos;
+    if (!selected_card_id_.has_value()) {
+        return;
+    }
+    if (effect_tip_ != nullptr) {
+        effect_tip_->setVisible(false);
+    }
+
+    if (card_is_single_target_) {
+        const auto next_enemy = enemyAtPoint(pointer_pos_);
+        if (next_enemy != hovered_enemy_id_) {
+            hovered_enemy_id_ = next_enemy;
+            rebuildActiveCardNode();
+        }
+    } else {
+        const bool in_zone = (pointer_pos_.y >= playZoneY());
+        if (in_zone != active_card_in_play_zone_) {
+            active_card_in_play_zone_ = in_zone;
+            rebuildActiveCardNode();
+        }
+    }
+    updateTargetingVisuals();
+}
+
+void BattleScene::finishCardInteraction(const cocos2d::Vec2& release_pos, bool from_drag_release) {
+    if (!selected_card_id_.has_value()) {
+        return;
+    }
+    pointer_pos_ = release_pos;
+    const auto inst_id = *selected_card_id_;
+    const bool single_target = card_is_single_target_;
+
+    // A quick click (without dragging) transitions from drag mode to click-aim / click-hold mode.
+    if (from_drag_release && release_pos.distance(card_press_pos_) <= 14.0f) {
+        card_is_dragging_ = false;
+        if (single_target) {
+            hovered_enemy_id_ = enemyAtPoint(release_pos);
+        } else {
+            active_card_in_play_zone_ = (release_pos.y >= playZoneY());
+            // Lift the card smoothly slightly above the cursor so it feels picked up immediately.
+            const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
+            pointer_pos_.y = std::max(pointer_pos_.y, origin.y + 190.0f);
+        }
+        rebuildActiveCardNode();
+        updateTargetingVisuals();
         return;
     }
 
+    if (single_target) {
+        const auto target_enemy = enemyAtPoint(release_pos);
+        if (target_enemy.has_value()) {
+            selected_enemy_id_ = *target_enemy;
+            cancelCardSelection(false);
+            battle::BattleCommand cmd;
+            cmd.playerId = session_->getLocalPlayerId();
+            cmd.operation = battle::PlayCard{inst_id, *target_enemy};
+            submitBattleCommand(cmd);
+        } else {
+            cancelCardSelection(true);
+        }
+    } else {
+        if (release_pos.y >= playZoneY()) {
+            cancelCardSelection(false);
+            battle::BattleCommand cmd;
+            cmd.playerId = session_->getLocalPlayerId();
+            cmd.operation = battle::PlayCard{inst_id, std::nullopt};
+            submitBattleCommand(cmd);
+        } else {
+            cancelCardSelection(true);
+        }
+    }
+}
+
+void BattleScene::cancelCardSelection(bool show_notice) {
+    const auto prev = selected_card_id_;
+    selected_card_id_.reset();
+    card_is_single_target_ = false;
+    card_targets_all_enemies_ = false;
+    card_is_dragging_ = false;
+    hovered_enemy_id_.reset();
+    active_card_preview_enemy_id_.reset();
+    active_card_in_play_zone_ = false;
+
+    if (targeting_draw_ != nullptr) {
+        targeting_draw_->clear();
+    }
+    if (active_card_node_ != nullptr) {
+        active_card_node_->removeFromParent();
+        active_card_node_ = nullptr;
+    }
+    if (play_zone_hint_ != nullptr) {
+        play_zone_hint_->setVisible(false);
+    }
+    if (prev.has_value()) {
+        auto it = hand_card_nodes_.find(*prev);
+        if (it != hand_card_nodes_.end() && it->second != nullptr) {
+            it->second->setVisible(true);
+        }
+        if (enemies_layer_ != nullptr && !display_.enemies.empty()) {
+            rebuildEnemies();
+        }
+        if (show_notice) {
+            showFeedback("已取消出牌，卡牌已放回手牌。", false);
+        }
+    }
+}
+
+void BattleScene::rebuildActiveCardNode() {
+    if (active_card_node_ != nullptr) {
+        active_card_node_->removeFromParent();
+        active_card_node_ = nullptr;
+    }
+    if (!selected_card_id_.has_value() || targeting_layer_ == nullptr) {
+        return;
+    }
+    const auto* local_player = localPlayer();
+    const auto* inst = findHandCard(*selected_card_id_);
+    if (local_player == nullptr || inst == nullptr) {
+        return;
+    }
+    const auto info = session_->findCardInfo(inst->definitionId);
+    const int cost = info.has_value() ? info->cost : 0;
+    const bool affordable = (local_player->energy >= cost) && !local_player->turnEnded;
+
+    const auto preview_target =
+        card_is_single_target_ ? (hovered_enemy_id_.has_value() ? hovered_enemy_id_ : selected_enemy_id_)
+                               : selected_enemy_id_;
+    active_card_preview_enemy_id_ = preview_target;
+
+    theme::CardRenderSpec render;
+    render.id = inst->definitionId;
+    render.name = info.has_value() ? info->name : inst->definitionId;
+    render.description = info.has_value() ? info->description : "";
+    if (const auto preview = session_->previewCard(inst->definitionId, display_, preview_target);
+        preview.has_value()) {
+        render.description = preview->description;
+        render.tooltipText = preview->tooltip;
+        switch (preview->trend) {
+            case CardValueTrend::Buffed:
+                render.descriptionColor = theme::kTextGreen;
+                break;
+            case CardValueTrend::Debuffed:
+                render.descriptionColor = theme::kTextRed;
+                break;
+            case CardValueTrend::Mixed:
+                render.descriptionColor = theme::kTextGold;
+                break;
+            case CardValueTrend::Normal:
+                render.descriptionColor = theme::kTextPrimary;
+                break;
+        }
+    }
+    if (info.has_value() && !info->ownerCharacterId.empty()) {
+        render.ownerCharacterId = info->ownerCharacterId;
+    } else if (isStarterBasicCard(inst->definitionId)) {
+        render.ownerCharacterId = local_player->characterId;
+    } else {
+        render.ownerCharacterId = "";
+    }
+    render.cost = cost;
+    render.type = info.has_value() ? info->type : battle::CardType::Skill;
+    render.isRare = info.has_value() && info->isRare;
+    render.exhaust = info.has_value() && info->exhaust;
+    render.affordable = affordable;
+    render.selected = card_is_single_target_ ? true : active_card_in_play_zone_;
+
+    active_card_node_ = theme::createSpireCardNode(render, card_is_single_target_ ? 0.78f : 0.80f);
+    targeting_layer_->addChild(active_card_node_, 3);
+}
+
+void BattleScene::updateTargetingVisuals() {
+    if (targeting_draw_ == nullptr) {
+        return;
+    }
+    targeting_draw_->clear();
+    if (!selected_card_id_.has_value()) {
+        if (play_zone_hint_ != nullptr) {
+            play_zone_hint_->setVisible(false);
+        }
+        return;
+    }
+
+    const auto visible_size = cocos2d::Director::getInstance()->getVisibleSize();
+    const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
+    const auto* inst = findHandCard(*selected_card_id_);
+    const std::string card_name = inst ? resolveCardName(inst->definitionId) : "卡牌";
+
+    if (card_is_single_target_) {
+        targeting_draw_->setLocalZOrder(4);
+        if (play_zone_hint_ != nullptr) {
+            play_zone_hint_->setVisible(false);
+        }
+        const cocos2d::Vec2 card_pos(origin.x + 628.0f, origin.y + 150.0f);
+        if (active_card_node_ != nullptr) {
+            active_card_node_->setPosition(card_pos);
+        }
+        const cocos2d::Vec2 arrow_start = card_pos + cocos2d::Vec2(0.0f, 122.0f);
+        cocos2d::Vec2 arrow_end = pointer_pos_;
+        const bool locked = hovered_enemy_id_.has_value();
+        if (locked) {
+            auto box_it = enemy_hit_boxes_.find(*hovered_enemy_id_);
+            if (box_it != enemy_hit_boxes_.end()) {
+                drawTargetReticleRect(targeting_draw_, box_it->second, theme::kGoldBorder, 3.2f);
+            }
+            auto pos_it = unit_positions_.find(*hovered_enemy_id_);
+            if (pos_it != unit_positions_.end()) {
+                // Blend slightly toward enemy center so the arrow tip locks smoothly onto the target.
+                arrow_end = pointer_pos_ * 0.65f + pos_it->second * 0.35f;
+            }
+        }
+        drawTargetingArrow(targeting_draw_, arrow_start, arrow_end, locked);
+
+        if (locked && inst != nullptr) {
+            const auto preview =
+                session_->previewCard(inst->definitionId, display_, *hovered_enemy_id_);
+            if (preview.has_value() && !preview->targetSummary.empty()) {
+                showFeedback("《" + card_name + "》→ " + resolveUnitName(*hovered_enemy_id_) +
+                                 "：" + preview->targetSummary + "（松开/左键打出，右键取消）",
+                             false);
+            } else {
+                showFeedback("《" + card_name + "》已瞄准 " + resolveUnitName(*hovered_enemy_id_) +
+                                 "（松开/左键打出，右键取消）",
+                             false);
+            }
+        } else {
+            showFeedback("瞄准敌人打出《" + card_name + "》  ·  松开空处 / 右键 / Esc 取消", false);
+        }
+    } else {
+        targeting_draw_->setLocalZOrder(1);
+        const float clamped_x =
+            std::clamp(pointer_pos_.x, origin.x + 120.0f, origin.x + visible_size.width - 120.0f);
+        const float clamped_y =
+            std::clamp(pointer_pos_.y, origin.y + 150.0f, origin.y + visible_size.height - 150.0f);
+        if (active_card_node_ != nullptr) {
+            active_card_node_->setPosition(cocos2d::Vec2(clamped_x, clamped_y));
+        }
+        const bool in_zone = (pointer_pos_.y >= playZoneY());
+        drawDashedPlayLine(targeting_draw_, origin.x + 190.0f,
+                           origin.x + visible_size.width - 190.0f, playZoneY(), in_zone);
+        if (play_zone_hint_ != nullptr) {
+            play_zone_hint_->setVisible(!in_zone);
+        }
+
+        if (in_zone) {
+            if (card_targets_all_enemies_) {
+                for (const auto& [enemy_id, rect] : enemy_hit_boxes_) {
+                    (void)enemy_id;
+                    drawTargetReticleRect(targeting_draw_, rect, theme::kGoldBorder, 3.0f);
+                }
+            } else if (local_player_hit_box_.has_value()) {
+                drawTargetReticleRect(targeting_draw_, *local_player_hit_box_, theme::kGoldBorder,
+                                      3.0f);
+            }
+            showFeedback("松开或点击打出《" + card_name + "》  ·  移回下方 / 右键 / Esc 取消", false);
+        } else {
+            showFeedback("拖到上方战场打出《" + card_name + "》  ·  松开此处 / 右键 / Esc 取消",
+                         false);
+        }
+    }
+}
+
+void BattleScene::onCardClicked(battle::CardInstanceId instance_id) {
+    const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
+    beginCardPickup(instance_id, cocos2d::Vec2(origin.x + 628.0f, origin.y + 150.0f));
+    card_is_dragging_ = false;
+}
+
+void BattleScene::onEnemyClicked(battle::EntityId enemy_id) {
+    if (!pending_steps_.empty() || selected_card_id_.has_value()) return;
     selected_enemy_id_ = enemy_id;
-    showFeedback("已锁定目标：" + resolveUnitName(enemy_id), false);
+    showFeedback("已锁定默认预览目标：" + resolveUnitName(enemy_id), false);
     rebuildEnemies();
+    rebuildHandAndControls();
 }
 
 void BattleScene::onEndTurnClicked() {
     if (!pending_steps_.empty()) return;
-    selected_card_id_ = std::nullopt;
+    cancelCardSelection(false);
     battle::BattleCommand cmd;
     cmd.playerId = session_->getLocalPlayerId();
     cmd.operation = battle::EndTurn{};

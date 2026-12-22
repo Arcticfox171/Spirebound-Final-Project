@@ -5,7 +5,6 @@
 #include "ui/MapScene.h"
 #include "ui/UiTheme.h"
 
-#include <chrono>
 #include <utility>
 
 namespace ui {
@@ -53,8 +52,66 @@ bool CharacterSelectScene::initWithData(std::shared_ptr<const content::GameplayD
 
     status_label_ = theme::createStyledLabel("", 17.0f, theme::kTextRed, true);
     status_label_->setPosition(
-        cocos2d::Vec2(origin.x + visible_size.width * 0.5f, origin.y + 190.0f));
+        cocos2d::Vec2(origin.x + visible_size.width * 0.5f, origin.y + 226.0f));
     addChild(status_label_, 4);
+
+    // Top-right seed input box for deterministic seed replay
+    const float seed_y = origin.y + visible_size.height - 48.0f;
+    const float box_x = origin.x + visible_size.width - 278.0f;
+    auto* seed_tag = theme::createStyledLabel("冒险种子", 18.0f, theme::kTextGold, true);
+    seed_tag->setAnchorPoint(cocos2d::Vec2(1.0f, 0.5f));
+    seed_tag->setPosition(cocos2d::Vec2(box_x - 166.0f, seed_y));
+    addChild(seed_tag, 4);
+
+    auto* seed_box = theme::createBoxNode(
+        cocos2d::Size(308.0f, 44.0f), theme::kPanelFillSoft, theme::kGoldBorder);
+    seed_box->setPosition(cocos2d::Vec2(box_x, seed_y));
+    addChild(seed_box, 4);
+
+    seed_label_ = theme::createStyledLabel("", 19.0f, theme::kTextSecondary, true);
+    seed_label_->setPosition(cocos2d::Vec2(box_x, seed_y));
+    addChild(seed_label_, 5);
+
+    auto* clear_seed_btn = theme::createActionButton(
+        "随机", cocos2d::Size(84.0f, 44.0f), theme::kPanelFill, theme::kPanelBorder,
+        theme::kTextPrimary, 17.0f, [this]() {
+            seed_input_.clear();
+            updateSeedDisplay();
+        });
+    clear_seed_btn->setPosition(cocos2d::Vec2(origin.x + visible_size.width - 68.0f, seed_y));
+    addChild(clear_seed_btn, 4);
+
+    auto* seed_hint = theme::createStyledLabel(
+        "直接用键盘输入数字种子可复盘同路线，留空则随机生成", 14.0f, theme::kTextSecondary, true);
+    seed_hint->setAnchorPoint(cocos2d::Vec2(1.0f, 0.5f));
+    seed_hint->setPosition(cocos2d::Vec2(origin.x + visible_size.width - 26.0f, seed_y - 34.0f));
+    addChild(seed_hint, 4);
+
+    updateSeedDisplay();
+
+    using Key = cocos2d::EventKeyboard::KeyCode;
+    auto* keys = cocos2d::EventListenerKeyboard::create();
+    keys->onKeyPressed = [this](Key key, cocos2d::Event*) {
+        if (key == Key::KEY_ENTER || key == Key::KEY_KP_ENTER) {
+            onStartAdventure();
+            return;
+        }
+        if (key == Key::KEY_BACKSPACE && !seed_input_.empty()) {
+            seed_input_.pop_back();
+            updateSeedDisplay();
+            return;
+        }
+        if (key == Key::KEY_DELETE) {
+            seed_input_.clear();
+            updateSeedDisplay();
+            return;
+        }
+        if (seed_input_.size() < 10 && key >= Key::KEY_0 && key <= Key::KEY_9) {
+            seed_input_ += static_cast<char>('0' + static_cast<int>(key) - static_cast<int>(Key::KEY_0));
+            updateSeedDisplay();
+        }
+    };
+    getEventDispatcher()->addEventListenerWithSceneGraphPriority(keys, this);
 
     // Classic StS bottom-left Return and bottom-right Embark buttons
     auto* back_btn = theme::createActionButton(
@@ -248,12 +305,37 @@ void CharacterSelectScene::rebuildCards() {
     }
 }
 
+void CharacterSelectScene::updateSeedDisplay() {
+    if (seed_label_ == nullptr) {
+        return;
+    }
+    if (seed_input_.empty()) {
+        seed_label_->setString("随机生成（键入数字复盘）");
+        seed_label_->setColor(theme::kTextSecondary);
+    } else {
+        seed_label_->setString(seed_input_ + "_");
+        seed_label_->setColor(theme::kTextGold);
+    }
+    if (status_label_ != nullptr) {
+        status_label_->setString("");
+    }
+}
+
 void CharacterSelectScene::onStartAdventure() {
     auto run = std::make_shared<adventure::AdventureRun>(data_);
-    const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                            std::chrono::steady_clock::now().time_since_epoch())
-                            .count();
-    const auto seed = static_cast<std::uint32_t>(now_ms & 0xFFFFFFFFu);
+    std::uint32_t seed = 0;
+    if (seed_input_.empty()) {
+        seed = adventure::AdventureRun::generateRandomSeed();
+    } else {
+        const auto parsed = adventure::AdventureRun::parseSeed(seed_input_);
+        if (!parsed.has_value()) {
+            if (status_label_ != nullptr) {
+                status_label_->setString("种子超出范围，请输入 0～4294967295 之间的数字，或点「随机」。");
+            }
+            return;
+        }
+        seed = *parsed;
+    }
 
     if (!run->startNewRun(selected_character_id_, seed)) {
         if (status_label_ != nullptr) {
