@@ -358,6 +358,12 @@ bool BattleScene::initWithSession(std::shared_ptr<IBattleSession> session,
 
     buildStaticLayout();
     refreshAll();
+    if (coop_ && coop_->rejoined()) {
+        const auto* player = localPlayer();
+        if (player && player->unit.hp <= 0) showFeedback("重连成功，角色已阵亡，正在观战。", false);
+        else if (player && player->turnEnded) showFeedback("重连成功，下一回合可行动。", false);
+        else showFeedback("重连成功，已恢复你的角色和手牌。", false);
+    }
     scheduleUpdate();
     return true;
 }
@@ -1289,13 +1295,16 @@ void BattleScene::updateCoopControls() {
     const bool ready = pending_steps_.empty() && !coop_->isFinished();
     std::string status;
     if (ready) {
-        if (modal) status = prompt == CoopPrompt::Idle ? "idle" : "offline";
+        if (modal) status = prompt == CoopPrompt::Rejoin ? "rejoin" :
+                            prompt == CoopPrompt::Idle ? "idle" : "offline";
         else if (seconds) status = std::to_string(seconds);
         else if (coop_->observing()) status = "observe";
         else if (coop_->takingOver()) status = (switching ? "switch" : "play") + std::to_string(actor);
         else if (coop_->withdrawn() || coop_->detached()) status = "alone";
     }
     if (status == coop_controls_state_) return;
+    if (coop_controls_state_ == "rejoin" && !coop_->detached())
+        showFeedback("队友已重连，双方各自操作原角色。", false);
     coop_controls_state_ = status;
     coop_controls_->removeAllChildren();
     if (status.empty()) return;
@@ -1317,7 +1326,7 @@ void BattleScene::updateCoopControls() {
         } else if (coop_->takingOver()) {
             text = actor == 1 ? "操作中 · 房主" : "操作中 · 客机";
         } else {
-            text = "独自战斗";
+            text = coop_->detached() ? "单人继续 · 可重连" : "独自战斗";
         }
         place(createStyledLabel(text, 17, kTextGold, true), switching ? 694 : 772, 692);
         if (switching) {
@@ -1339,13 +1348,30 @@ void BattleScene::updateCoopControls() {
     blocker->onTouchBegan = [](cocos2d::Touch*, cocos2d::Event*) { return true; };
     shade->getEventDispatcher()->addEventListenerWithSceneGraphPriority(blocker, shade);
     place(createBoxNode({688, 332}, kPanelFill, kGoldBorder), 640, 360);
+    if (prompt == CoopPrompt::Rejoin) {
+        const bool dead = !coop_->withdrawn() && coop_->getState().players[1].unit.hp == 0;
+        const char* hint = dead ? "队友角色已阵亡，重连后只能观战。" :
+            coop_->withdrawn() ? "队友将带着退场时的生命归队，跨回合后需等下一轮行动。" :
+            "队友将重新操作自己的角色，保留当前手牌、能量和回合进度。";
+        place(createStyledLabel("队友申请重连", 32, kTextGold, true), 640, 457);
+        place(createStyledLabel(hint, 19, kTextPrimary), 640, 393);
+        place(createStyledLabel("拒绝或超时后，当前进度不变。", 17, kTextSecondary), 640, 354);
+        auto answer = [this](CoopChoice choice) {
+            if (coop_->prompt() == CoopPrompt::Rejoin) coop_->choose(choice);
+        };
+        place(createActionButton("同意重连", {216, 54}, kEmeraldFill, kGoldBorder,
+            kTextPrimary, 20, [answer] { answer(CoopChoice::Accept); }), 518, 268);
+        place(createActionButton("拒绝申请", {216, 54}, kPanelFillSoft, kPanelBorder,
+            kTextPrimary, 20, [answer] { answer(CoopChoice::Decline); }), 762, 268);
+        return;
+    }
     place(createStyledLabel(idle ? "队友已 60 秒未操作" : "队友已离开房间",
                             32, kTextGold, true), 640, 470);
     place(createStyledLabel(coop_->canWithdraw() ? "队友退场后，只有你的角色继续战斗。"
                                                 : "你的角色已无法行动，可以接管队友继续战斗。",
                             19, kTextPrimary), 640, 416);
     place(createStyledLabel(idle ? "接管后可切换角色，队友本场转为观战。"
-                                 : "接管会保留手牌和能量，结束回合后自动切换角色。",
+                                 : "退场和接管均保留座位，队友可申请重连。",
                             17, kTextSecondary), 640, 383);
     auto button = [&](const char* label, CoopChoice action, float x, float y, bool primary) {
         place(createActionButton(label, {232, 50}, primary ? kBronzeFill : kPanelFillSoft,
@@ -1365,7 +1391,7 @@ void showCoopReport(cocos2d::Node* box, const LanBattleSession& session, bool vi
     using namespace theme;
     using std::to_string;
     const auto& state = session.getState();
-    const auto stats = summarizeCoop(session.getLog());
+    const auto stats = session.report();
     const auto place = [box](cocos2d::Node* n, float x, float y) {
         n->setPosition(x, y);
         box->addChild(n);
@@ -1407,6 +1433,7 @@ void showCoopReport(cocos2d::Node* box, const LanBattleSession& session, bool vi
     }
     std::string note;
     if (session.detached()) note = "客机离线    ·    ";
+    else if (session.rejoined()) note = "队友已重连    ·    ";
     if (session.withdrawn()) note += session.withdrawn() == 1 ? "房主角色退场" : "客机角色退场";
     else if (session.controller()) note += session.controller() == 1 ? "房主接管角色" : "客机接管角色";
     else note += session.detached() ? "房主独自完成" : "双人合作";

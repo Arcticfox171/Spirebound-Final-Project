@@ -62,7 +62,7 @@ struct Pair {
 
 void testRoom() {
     Pair pair;
-    lan::Session extra({"spirebound-coop-4", {"ironclad", "silent"}});
+    lan::Session extra({"spirebound-coop-5", {"ironclad", "silent"}});
     check(extra.join("127.0.0.1", pair.host.port()), "extra join");
     waitFor([&] { pair.host.poll(); extra.poll(); },
             [&] { return extra.state().phase == Phase::Offline; }, "full room");
@@ -101,7 +101,7 @@ void testReport() {
 }
 
 void verifyReport(const LanBattleSession& session) {
-    const auto stats = ui::summarizeCoop(session.getLog());
+    const auto stats = session.report();
     const auto& state = session.getState();
     const auto& boss = state.enemies.front().unit;
     check(stats.roles[0].damage + stats.roles[1].damage + stats.poison ==
@@ -323,7 +323,13 @@ void testContinue(bool offline, bool takeOver, bool hostActs, bool ended) {
     }
     check(leader.isFinished() && (offline || peer.isFinished()), "could not finish");
     verifyReport(leader);
-    if (!offline) verifyReport(peer);
+    if (offline) {
+        check(p.guest.join("127.0.0.1", p.host.port()), "late rejoin");
+        waitFor([&] { host.poll(0); p.guest.poll(); },
+                [&] { return p.guest.state().phase == Phase::Offline; }, "join after result");
+        check(p.guest.takeNotice() == "not_playing" && host.isFinished(), "finished fight reopened");
+        check(p.host.returnToLobby() && p.host.state().phase == Phase::Offline, "listener not closed");
+    } else verifyReport(peer);
     if (!offline) {
         check(p.host.returnToLobby(), "return after idle");
         p.sync(Phase::Lobby);
@@ -334,6 +340,146 @@ void testContinue(bool offline, bool takeOver, bool hostActs, bool ended) {
                   session->getState().revision == 1, "rematch retained control override");
         }
     }
+}
+
+void testRejoin(bool takeOver, bool crossRound) {
+    Pair p;
+    p.start("ironclad", "ironclad");
+    LanBattleSession host(p.a), guest(p.b);
+    const auto port = p.host.port();
+    auto pump = [&] { host.poll(0); p.guest.poll(); };
+    auto request = [&] {
+        check(p.guest.join("127.0.0.1", port), "request rejoin");
+        waitFor(pump, [&] { return host.prompt() == CoopPrompt::Rejoin &&
+                                    p.guest.rejoinPending(); }, "approval prompt");
+        check(!p.guest.act("2 end") && !host.submitCommand({1, battle::EndTurn{}}).succeeded(),
+              "unauthorized action while pending");
+        p.guest.takeNotice();
+    };
+    auto drop = [&] {
+        p.guest.leave();
+        waitFor([&] { host.poll(0); }, [&] { return host.prompt() == CoopPrompt::Disconnected; },
+                "lost reserved seat");
+        check(p.host.isHost() && p.host.port() == port && p.host.guestAbsent(), "listener closed");
+    };
+    auto playFirst = [](LanBattleSession& side) {
+        const auto actor = side.getLocalPlayerId();
+        const auto& s = side.getState();
+        const auto& card = s.players[actor - 1].hand.front();
+        battle::PlayCard play{card.id};
+        if (side.findCardInfo(card.definitionId)->type == battle::CardType::Attack)
+            play.targetId = s.enemies.front().unit.id;
+        check(side.submitCommand({actor, play}).succeeded(), "card before return");
+    };
+    playFirst(guest);
+    waitFor([&] { host.poll(0); guest.poll(0); }, [&] { return host.getState().revision == 2; },
+            "guest card not received");
+    const auto original = guest.getState().players[1];
+    drop();
+    host.choose(takeOver ? CoopChoice::TakeOver : CoopChoice::Withdraw);
+    if (crossRound) {
+        for (int i = 0; i < 4; ++i) {
+            check(host.submitCommand({1, battle::EndTurn{}}).succeeded(), "solo end");
+            if (takeOver) check(host.submitCommand({2, battle::EndTurn{}}).succeeded(), "other end");
+        }
+        check(host.getState().round == 5 && host.getLog().size() > 80, "longer history");
+    }
+    playFirst(host);
+    if (takeOver) {
+        host.switchCharacter();
+        check(host.getLocalPlayerId() == 2, "takeover actor");
+        playFirst(host);
+    }
+    const auto expected = takeOver ? host.getState().players[1] : original;
+    const auto before = host.getState().revision;
+    const auto enemyHp = host.getState().enemies[0].unit.hp;
+    CoopRoom stranger;
+    check(stranger.network.join("127.0.0.1", port), "third player join");
+    waitFor([&] { host.poll(0); stranger.network.poll(); },
+            [&] { return stranger.network.state().phase == Phase::Offline; }, "seat not protected");
+    check(stranger.network.takeNotice() == "seat_reserved" && host.prompt() == CoopPrompt::None,
+          "other device stole seat");
+    request();
+    p.guest.leave();
+    waitFor(pump, [&] { return host.prompt() == CoopPrompt::None; }, "cancel request");
+    host.choose(CoopChoice::Accept);
+    check(host.detached(), "late approval");
+    request();
+    host.choose(CoopChoice::Decline);
+    waitFor(pump, [&] { return p.guest.state().phase == Phase::Offline; }, "rejected guest");
+    check(p.guest.takeNotice() == "rejoin_declined" && host.getState().revision == before &&
+          host.detached() && host.takingOver() == takeOver, "decline mutated game");
+    request();
+    host.choose(CoopChoice::Accept);
+    waitFor(pump, [&] { return p.guest.state().phase == Phase::Playing; }, "resume after rejection");
+    LanBattleSession recovered(p.b);
+    const auto& player = recovered.getState().players.at(1);
+    check(host.rejoined() && recovered.rejoined() && !host.detached() && !host.withdrawn() &&
+          !host.controller() && !host.canSwitch() && host.getLocalPlayerId() == 1 &&
+          recovered.getLocalPlayerId() == 2, "control not returned");
+    check(player.unit.hp == expected.unit.hp && player.energy == expected.energy &&
+          player.hand.size() == expected.hand.size() && player.hand.front().id == expected.hand.front().id &&
+          player.turnEnded == (!takeOver && crossRound), "guest resources changed");
+    check(host.getState().players[1].hand.empty() && recovered.getState().players[0].hand.empty() &&
+          !host.submitCommand({2, battle::EndTurn{}}).succeeded(), "hand privacy or control");
+    check(host.getState().revision == recovered.getState().revision &&
+          recovered.getState().enemies[0].unit.hp == enemyHp &&
+          recovered.getLog().back().sequence == host.getLog().back().sequence &&
+          recovered.getLog().size() <= 80, "bad recovery snapshot");
+    verifyReport(recovered);
+    check(recovered.report().roles[1].cards == host.report().roles[1].cards, "lost early cards");
+    const auto round = host.getState().round;
+    if (!player.turnEnded) check(recovered.submitCommand({2, battle::EndTurn{}}).succeeded(), "guest end");
+    check(host.submitCommand({1, battle::EndTurn{}}).succeeded(), "host end");
+    waitFor([&] { host.poll(0); recovered.poll(0); },
+            [&] { return recovered.getState().round == round + 1 && host.getState().round == round + 1; },
+            "cannot advance after reconnect");
+    check(!recovered.getState().players[1].turnEnded && !recovered.getState().players[1].hand.empty(),
+          "returned guest missed new hand");
+    // A second failure can be resolved before choosing a fallback mode.
+    drop();
+    request();
+    host.choose(CoopChoice::Accept);
+    waitFor(pump, [&] { return p.guest.state().phase == Phase::Playing; }, "second reconnect");
+    LanBattleSession again(p.b);
+    check(again.getState().round == round + 1 && host.prompt() == CoopPrompt::None, "second return");
+    playFirst(again);
+    waitFor([&] { host.poll(0); again.poll(0); },
+            [&] { return again.getState().revision == host.getState().revision &&
+                         host.report().roles[1].cards == recovered.report().roles[1].cards + 1; },
+            "guest cannot play after restart");
+    verifyReport(again);
+}
+
+void testRejoinAfterEnd(bool takeOver) {
+    Pair p;
+    p.start("ironclad", "silent");
+    LanBattleSession host(p.a), guest(p.b);
+    check(guest.submitCommand({2, battle::EndTurn{}}).succeeded(), "end guest turn");
+    waitFor([&] { host.poll(0); guest.poll(0); },
+            [&] { return host.getState().players[1].turnEnded; }, "guest not ended");
+    p.guest.leave();
+    waitFor([&] { host.poll(0); }, [&] { return host.detached(); }, "drop after end");
+    host.choose(takeOver ? CoopChoice::TakeOver : CoopChoice::Withdraw);
+    check(p.guest.join("127.0.0.1", p.host.port()), "join after turn");
+    auto pump = [&] { host.poll(0); p.guest.poll(); };
+    waitFor(pump, [&] { return host.prompt() == CoopPrompt::Rejoin; }, "no approval");
+    host.choose(CoopChoice::Accept);
+    waitFor(pump, [&] { return p.guest.state().phase == Phase::Playing; }, "join after end");
+    LanBattleSession again(p.b);
+    check(again.getState().players.at(1).turnEnded && !host.canSwitch() &&
+          host.getState().round == 1, "reconnect granted extra turn");
+    host.poll(61);
+    waitFor([&] { host.poll(0); again.poll(0); },
+            [&] { return again.prompt() == CoopPrompt::Idle; }, "idle timer not restored");
+    again.choose(CoopChoice::Withdraw);
+    waitFor([&] { host.poll(0); again.poll(0); },
+            [&] { return host.withdrawn() == 1; }, "guest could not withdraw host");
+    p.guest.leave();
+    waitFor([&] { host.poll(0); }, [&] { return host.detached(); }, "disconnect during idle");
+    check(!host.observing() && !host.withdrawn() && host.getState().players[0].unit.hp > 0 &&
+          host.submitCommand({host.getLocalPlayerId(), battle::EndTurn{}}).succeeded(),
+          "observer host could not continue");
 }
 
 void testWakeUp() {
@@ -365,6 +511,8 @@ int main() {
         testDisconnect(true);
         testWakeUp();
         for (bool takeOver : {false, true}) {
+            testRejoinAfterEnd(takeOver);
+            for (bool crossRound : {false, true}) testRejoin(takeOver, crossRound);
             for (bool ended : {false, true}) testContinue(true, takeOver, true, ended);
             for (bool hostActs : {false, true}) testContinue(false, takeOver, hostActs, true);
         }

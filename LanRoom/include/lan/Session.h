@@ -30,6 +30,8 @@ struct Snapshot {
 struct Config {
     std::string contentVersion;
     std::vector<std::string> characters;
+    // Empty disables reserved seats (including competitive games).
+    std::string rejoinKey{};
 };
 
 // Only the host needs a Battle. Empty result = accepted. A rejected command
@@ -40,6 +42,8 @@ public:
     virtual std::string start(const std::array<Player, 2>& players) = 0;
     virtual std::string act(Seat actor, const std::string& command) = 0;
     virtual bool finished() const = 0;
+    // Called only on host approval. Returns a guest-specific recovery snapshot.
+    virtual std::string resumeGuest() { return {}; }
     virtual std::string viewFor(Seat viewer) const = 0;
     // Monotonic barrier (e.g. battle round) for concurrent-turn engines.
     // Returning 0 (default) enforces exact revision == state.revision on ACT.
@@ -67,6 +71,9 @@ public:
     bool setReady(bool ready);
     bool startBattle();
     bool returnToLobby();
+    bool guestAbsent() const;
+    bool rejoinPending() const;
+    bool answerRejoin(bool accept);
     bool act(const std::string& command);
     bool setCountdown(int seconds); // Host only, does not republish battle events.
 

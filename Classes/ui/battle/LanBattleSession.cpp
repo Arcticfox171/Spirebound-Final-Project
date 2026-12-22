@@ -6,12 +6,14 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <random>
+#include <sstream>
 
 namespace ui {
 namespace {
 
-lan::Config roomConfig(const content::GameplayData& data) {
-    lan::Config config{"spirebound-coop-4", {}};
+lan::Config roomConfig(const content::GameplayData& data, std::string key) {
+    lan::Config config{"spirebound-coop-5", {}, std::move(key)};
     for (const auto& hero : data.characters()) config.characters.push_back(hero.id);
     return config;
 }
@@ -30,13 +32,14 @@ bool waiting(const battle::BattleState& state, Id seat) {
 Seat seatOf(Id id) { return id == 1 ? Seat::Host : Seat::Guest; }
 }  // namespace
 
-CoopStats summarizeCoop(const std::vector<battle::BattleEvent>& events) {
-    CoopStats stats;
+static CoopStats collectStats(const std::vector<battle::BattleEvent>& events,
+                              std::size_t count, CoopStats stats = {}) {
     auto role = [&](Id id) -> CoopStats::Role* {
         return id == 1 || id == 2 ? &stats.roles[id - 1] : nullptr;
     };
     // The immutable event log covers the whole battle, including before a takeover.
-    for (const auto& event : events) {
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& event = events[i];
         if (const auto* hit = std::get_if<battle::DamageDealt>(&event.data)) {
             if (auto* target = role(hit->targetId)) target->lost += hit->hpLost;
             else if (auto* source = role(event.sourceId.value_or(0))) source->damage += hit->hpLost;
@@ -55,12 +58,20 @@ CoopStats summarizeCoop(const std::vector<battle::BattleEvent>& events) {
     return stats;
 }
 
+CoopStats summarizeCoop(const std::vector<battle::BattleEvent>& events) {
+    return collectStats(events, events.size());
+}
+
+CoopStats LanBattleSession::report() const {
+    return collectStats(log_, log_.size(), earlier_);
+}
+
 // The original engine stays on the host. The socket seat and the actor it
 // currently controls are distinct; only the host authorizes a change.
 class CoopMatch final : public lan::Battle {
 public:
-    CoopMatch(battle::ContentRegistry data, lan::BattleAdapterOptions options)
-        : battle_(std::move(data), std::move(options)) {}
+    CoopMatch(const lan::Session& network, battle::ContentRegistry data, lan::BattleAdapterOptions options)
+        : network_(network), battle_(std::move(data), std::move(options)) {}
 
     std::string start(const std::array<lan::Player, 2>& players) override {
         const auto error = battle_.start(players);
@@ -84,7 +95,44 @@ public:
         return mode + std::to_string(controller_) + " " + view;
     }
 
+    bool restorePair() {
+        if (withdrawn_ && !battle_.returnPlayer(seatOf(3 - controller_))) return false;
+        controller_ = active_ = 0;
+        withdrawn_ = false;
+        idle = 0;
+        return true;
+    }
+
+    std::string resumeGuest() override {
+        if (!restorePair()) return {};
+        // Send only the visible log window. Older events still count in the report.
+        auto view = battle_.checkpoint(Seat::Guest, 80);
+        for (;;) {
+            const auto count = battle_.log().size() - view.recentEvents.size();
+            const auto stats = collectStats(battle_.log(), count);
+            std::ostringstream header;
+            header << "pair0 resume " << count << ' ' << stats.poison << ' ';
+            for (const auto& s : stats.roles)
+                header << s.damage << ' ' << s.block << ' ' << s.lost << ' '
+                       << s.healed << ' ' << s.cards << ' ';
+            const auto prefix = header.str();
+            const auto body = lan::battle_wire::encodeView(view, lan::maxPayloadBytes - prefix.size());
+            if (!body.empty()) return prefix + body;
+            if (view.recentEvents.empty()) return {};
+            view.recentEvents.erase(view.recentEvents.begin(),
+                                    view.recentEvents.begin() + (view.recentEvents.size() + 1) / 2);
+        }
+    }
+
     std::string act(Seat actor, const std::string& command) override {
+        if (actor == Seat::Host && network_.guestAbsent()) {
+            if (command == "recover_host" && controller_ == 2) {
+                if (!restorePair()) return "invalid_player";
+                return continueAs(1, false);
+            }
+            if (!controller_ && (command == "offline_solo" || command == "offline_both"))
+                return continueAs(1, command == "offline_solo");
+        }
         const auto id = lan::BattleEngineAdapter::seatToEntityId(actor);
         if (controller_ && controller_ != id) return "observing";
         if (command == "withdraw" || command == "takeover" || command == "wait") {
@@ -117,7 +165,7 @@ public:
         return error;
     }
 
-    // Also used after the host has closed the socket, without the idle delay.
+    // A disconnected guest does not require the idle delay.
     std::string continueAs(Id id, bool withdraw) {
         if (withdraw) {
             const auto error = battle_.withdraw(seatOf(3 - id));
@@ -139,6 +187,7 @@ public:
 
 private:
     float idle = 0;
+    const lan::Session& network_;
     lan::BattleEngineAdapter battle_;
     Id controller_ = 0;
     Id active_ = 0;
@@ -147,8 +196,16 @@ private:
 
 CoopRoom::~CoopRoom() = default;
 
-CoopRoom::CoopRoom()
-    : data(std::make_shared<content::GameplayData>()), network(roomConfig(*data)) {}
+std::string CoopRoom::newKey() {
+    std::random_device random;
+    std::string key;
+    constexpr char digits[] = "0123456789abcdef";
+    for (int i = 0; i < 32; ++i) key.push_back(digits[random() & 15]);
+    return key;
+}
+
+CoopRoom::CoopRoom(std::string key)
+    : data(std::make_shared<content::GameplayData>()), network(roomConfig(*data, std::move(key))) {}
 
 bool CoopRoom::host(std::uint16_t listen_port) {
     if (!engine_) {
@@ -158,7 +215,7 @@ bool CoopRoom::host(std::uint16_t listen_port) {
             return lan::makeDefaultCoopConfig(players, content, {{"guardian"}});
         };
         engine_ = std::make_unique<CoopMatch>(
-            content::makeContentRegistry(data), std::move(options));
+            network, content::makeContentRegistry(data), std::move(options));
     }
     return network.host(listen_port, *engine_);
 }
@@ -169,6 +226,9 @@ std::string roomMessage(const std::string& code) {
         return "连接失败，请核对房主 IP、网络和防火墙设置。";
     if (code == "version_mismatch") return "双方游戏版本不一致，请使用同一版本。";
     if (code == "room_full") return "房间已满，请换一个房间。";
+    if (code == "seat_reserved") return "本场座位已保留，请从原设备重新加入。";
+    if (code == "rejoin_declined") return "房主拒绝了本次重连申请。";
+    if (code == "rejoin_timeout") return "房主未在 30 秒内确认，可重新申请。";
     if (code == "peer_timeout") return "连接超时，请重新加入房间。";
     if (code == "peer_closed" || code == "send_failed") return "对方已离开房间。";
     if (code == "not_ready" || code == "waiting_for_guest") return "请等待双方加入并准备。";
@@ -217,27 +277,41 @@ bool LanBattleSession::applyView(const std::string& payload) {
     } else if ((mode != "solo" && mode != "both") || (owner != 1 && owner != 2)) {
         return false;
     }
+    auto body = payload.substr(6);
+    const bool resume = body.compare(0, 7, "resume ") == 0;
+    std::uint64_t sequence = log_.empty() ? 0 : log_.back().sequence;
+    CoopStats earlier;
+    if (resume) {
+        if (seat_ != 2 || state_.revision || owner) return false;
+        std::istringstream input(body.substr(7));
+        if (!(input >> sequence >> earlier.poison)) return false;
+        for (auto& s : earlier.roles) {
+            if (!(input >> s.damage >> s.block >> s.lost >> s.healed >> s.cards)) return false;
+        }
+        if (input.get() != ' ' || !std::getline(input, body)) return false;
+    }
     lan::battle_wire::View view;
-    if (!lan::battle_wire::decodeView(payload.substr(6), view) ||
+    if (!lan::battle_wire::decodeView(body, view) ||
         (view.viewerPlayerId != seat_ && !(mode == "both" && owner == seat_ &&
                                           view.viewerPlayerId == 3 - seat_)) ||
-        view.players.size() != 2 || view.enemies.empty() ||
+        view.players.size() != 2 || view.enemies.empty() || !view.battleRevision ||
         view.players[0].unit.id != 1 || view.players[1].unit.id != 2 ||
-        (view.battleRevision != state_.revision + 1 &&
-         !(view.battleRevision == state_.revision && state_.revision && mode != "solo"))) {
-        return false;
-    }
+        (!resume && view.battleRevision != state_.revision + 1 &&
+         !(view.battleRevision == state_.revision && mode != "solo"))) return false;
 
-    // Switching hands changes only the projection, not the battle log.
     auto events = view.battleRevision == state_.revision
         ? std::vector<battle::BattleEvent>{} : lan::toBattleEvents(view);
-    auto sequence = log_.empty() ? 0 : log_.back().sequence;
     for (const auto& event : events) {
-        if (event.revision != view.battleRevision || event.sequence != ++sequence) return false;
+        if (event.revision > view.battleRevision || (!resume && event.revision != view.battleRevision) ||
+            event.sequence != ++sequence) return false;
     }
     if (sequence != view.latestEventSequence) return false;
-    // A confirmed wait resets the room clock without replaying the same hand.
-    if (view.battleRevision == state_.revision && mode == "pair") return !controller_;
+    if (resume) {
+        rejoined_ = true;
+        earlier_ = earlier;
+    }
+    // A wait has no projection change. Returning control to the guest does.
+    if (view.battleRevision == state_.revision && !owner && !controller_ && !offline_) return true;
 
     controller_ = owner;
     withdrawn_ = mode == "solo" ? 3 - owner : 0;
@@ -258,23 +332,14 @@ battle::ValidationResult LanBattleSession::reject(const std::string& code) {
 
 battle::ValidationResult LanBattleSession::send(const std::string& command) {
     if (closed_ || isFinished()) return reject("not_playing");
-    if (offline_) {
-        auto& match = *room_->engine_;
-        const auto error = deciding_ ? match.continueAs(seat_, command == "withdraw")
-                                     : match.act(Seat::Host, command);
-        if (!error.empty()) return reject(error);
-        deciding_ = false;
-        if (!applyView(match.viewFor(Seat::Host))) interrupt(roomMessage("bad_snapshot"));
-    } else {
-        auto& net = room_->network;
-        if (!net.act(command)) return reject(net.takeNotice());
-        if (net.isHost() && !refresh()) interrupt(roomMessage("bad_snapshot"));
-    }
+    auto& net = room_->network;
+    if (!net.act(command)) return reject(net.takeNotice());
+    if (net.isHost() && !refresh()) interrupt(roomMessage("bad_snapshot"));
     return {};
 }
 
 battle::ValidationResult LanBattleSession::submitCommand(const battle::BattleCommand& command) {
-    if (observing() || deciding_ || command.playerId != player_id_) return reject("invalid_player");
+    if (observing() || prompt() != CoopPrompt::None || command.playerId != player_id_) return reject("invalid_player");
     return send(std::to_string(player_id_) + " " + lan::toWireCommand(command));
 }
 
@@ -284,6 +349,7 @@ bool LanBattleSession::waitingForPeer() const {
 
 CoopPrompt LanBattleSession::prompt() const {
     if (closed_ || isFinished()) return CoopPrompt::None;
+    if (offline_ && room_->network.rejoinPending()) return CoopPrompt::Rejoin;
     if (deciding_) return CoopPrompt::Disconnected;
     return waitingForPeer() && room_->network.state().countdown == 0
         ? CoopPrompt::Idle : CoopPrompt::None;
@@ -303,13 +369,28 @@ bool LanBattleSession::canSwitch() const {
 }
 
 void LanBattleSession::switchCharacter() {
-    if (canSwitch()) send(std::to_string(player_id_) + " switch");
+    if (canSwitch() && prompt() == CoopPrompt::None) send(std::to_string(player_id_) + " switch");
 }
 
 void LanBattleSession::choose(CoopChoice choice) {
     const auto reason = prompt();
     if (reason == CoopPrompt::None) return;
+    if (reason == CoopPrompt::Rejoin) {
+        if (choice != CoopChoice::Accept && choice != CoopChoice::Decline) return;
+        auto& net = room_->network;
+        if (!net.answerRejoin(choice == CoopChoice::Accept)) {
+            reject("invalid_battle_view");
+        } else if (choice == CoopChoice::Accept) {
+            offline_ = deciding_ = false;
+            rejoined_ = true;
+            if (!refresh()) interrupt(roomMessage("bad_snapshot"));
+        }
+        return;
+    }
     switch (choice) {
+        case CoopChoice::Accept:
+        case CoopChoice::Decline:
+            break;
         case CoopChoice::Wait:
             if (reason == CoopPrompt::Idle) send("wait");
             break;
@@ -317,10 +398,11 @@ void LanBattleSession::choose(CoopChoice choice) {
             interrupt("已退出合作战斗。");
             break;
         case CoopChoice::Withdraw:
-            if (canWithdraw()) send("withdraw");
+            if (canWithdraw() && send(deciding_ ? "offline_solo" : "withdraw").succeeded())
+                deciding_ = false;
             break;
         case CoopChoice::TakeOver:
-            send("takeover");
+            if (send(deciding_ ? "offline_both" : "takeover").succeeded()) deciding_ = false;
             break;
     }
 }
@@ -335,28 +417,25 @@ void LanBattleSession::interrupt(std::string message) {
 }
 
 void LanBattleSession::poll(float dt) {
-    if (offline_ || closed_) return;
+    if (closed_) return;
     auto& net = room_->network;
     net.poll();
     if (isFinished()) return;
     const auto code = net.takeNotice();
     const auto before = room_revision_;
     if (!refresh()) {
-        if (seat_ == 1 && net.state().phase == lan::Phase::Waiting &&
-            state_.players.size() == 2) {
-            // Stop listening before resuming. A new guest must not join this battle.
-            offline_ = true;
-            net.leave();
-            deciding_ = controller_ != seat_ && state_.players[1].unit.hp > 0;
-            if (!deciding_ && observing()) {
-                room_->engine_->continueAs(1, false);
-                if (!applyView(room_->engine_->viewFor(Seat::Host))) interrupt(roomMessage("bad_snapshot"));
-            }
-            return;
-        }
         const bool lostHost = seat_ == 2 && net.state().phase == lan::Phase::Offline &&
                               code != "bad_snapshot";
-        interrupt(lostHost ? "房主已离线，本场合作战斗已中止。" : roomMessage("bad_snapshot"));
+        interrupt(lostHost ? "连接已断开。若房主仍在战斗，可申请重连。" : roomMessage("bad_snapshot"));
+        return;
+    }
+    if (net.guestAbsent()) {
+        if (!offline_) {
+            offline_ = true;
+            deciding_ = !controller_ && state_.players[1].unit.hp > 0;
+            // Guest may have been driving both roles when the socket dropped.
+            if (observing()) send("recover_host");
+        }
         return;
     }
     if (seat_ == 1 && room_revision_ == before && !isFinished())

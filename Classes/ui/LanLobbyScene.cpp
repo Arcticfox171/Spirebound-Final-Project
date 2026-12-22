@@ -29,6 +29,7 @@ public:
         }
         scene->autorelease();
         scene->room_ = std::move(room);
+        if constexpr (!racing) scene->ip_ = scene->room_->lastHost;
         scene->build();
         scene->notice_->setString(notice);
         cocos2d::Director::getInstance()->replaceScene(scene);
@@ -54,7 +55,8 @@ public:
             }
             return;
         }
-        if (state.phase != phase_ || state.revision != revision_) {
+        if (state.phase != phase_ || state.revision != revision_ ||
+            pending_ != net.rejoinPending()) {
             notice_->setString("");
             redraw();
         }
@@ -142,6 +144,7 @@ private:
             notice_->setString("请直接用键盘输入房主的 IPv4 地址。");
             return;
         }
+        if constexpr (!racing) room_->lastHost = ip_;
         room_->network.join(ip_, Room::port);
     }
 
@@ -161,7 +164,8 @@ private:
         place(address_, 884, 388);
         updateAddress();
         text("直接输入数字和点，退格修改，回车加入", 884, 326, 16, kTextSecondary);
-        button("加入房间", 884, 256, kSteelBlueFill, [this] { join(); });
+        button(racing ? "加入房间" : "加入 / 申请重连", 884, 256, kSteelBlueFill, [this] { join(); });
+        if (!racing) text("断线后用原设备加入同一房间，房主同意后即可继续战斗。", 640, 163, 17, kTextGold);
         if (racing) {
             text("普通 40  ·  精英 60  ·  营地或事件 30  ·  首领 500  ·  捷径通关额外 190",
                  640, 166, 17, kTextGold);
@@ -240,13 +244,16 @@ private:
         address_ = nullptr;
         body_->removeAllChildren();
         const auto& state = room_->network.state();
+        pending_ = room_->network.rejoinPending();
         phase_ = state.phase;
         revision_ = state.revision;
         text(racing ? "同种竞逐" : "双人联机合作", 640, 640, 42, kTextGold);
         if (phase_ == Phase::Offline) {
             showEntry();
         } else if (phase_ == Phase::Connecting || phase_ == Phase::Finished) {
-            text(phase_ == Phase::Connecting ? "正在连接房主…" : "等待房主返回房间…", 640, 386, 28);
+            text(pending_ ? "重连申请已发送，等待房主同意…" :
+                 phase_ == Phase::Connecting ? "正在连接房主…" : "等待房主返回房间…", 640, 386, 28);
+            if (pending_) text("30 秒内未收到答复可再试一次", 640, 332, 19, kTextSecondary);
             button("离开", 640, 246, kPanelFill, [this] { room_->network.leave(); });
         } else {
             showPlayers();
@@ -260,12 +267,22 @@ private:
     cocos2d::Label* notice_ = nullptr;
     cocos2d::Label* address_ = nullptr;
     std::string ip_;
+    bool pending_ = false;
 };
 
 }  // namespace
 
 void openLanLobby() {
-    LanLobbyScene<CoopRoom>::open(std::make_shared<CoopRoom>());
+    // Persist only the guest installation key, never a copy of the fight.
+    auto* settings = cocos2d::UserDefault::getInstance();
+    constexpr auto field = "spirebound.coop.rejoin";
+    auto key = settings->getStringForKey(field);
+    if (!lan::isValidId(key)) {
+        key = CoopRoom::newKey();
+        settings->setStringForKey(field, key);
+        settings->flush();
+    }
+    LanLobbyScene<CoopRoom>::open(std::make_shared<CoopRoom>(key));
 }
 
 void openRaceLobby() {

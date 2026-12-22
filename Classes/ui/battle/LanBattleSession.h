@@ -6,8 +6,8 @@
 namespace ui {
 
 class CoopMatch;
-enum class CoopPrompt { None, Idle, Disconnected };
-enum class CoopChoice { Wait, Withdraw, TakeOver, Leave };
+enum class CoopPrompt { None, Idle, Disconnected, Rejoin };
+enum class CoopChoice { Wait, Withdraw, TakeOver, Leave, Accept, Decline };
 
 struct CoopStats {
     struct Role {
@@ -27,7 +27,9 @@ class CoopRoom {
 
 public:
     static constexpr std::uint16_t port = 39527;
-    CoopRoom();
+    static std::string newKey();
+    explicit CoopRoom(std::string key = newKey());
+    std::string lastHost;
     ~CoopRoom();
     bool host(std::uint16_t listen_port = port);
 
@@ -58,6 +60,8 @@ public:
     bool canWithdraw() const;
     bool observing() const { return controller_ && controller_ != seat_; }
     bool takingOver() const { return controller_ == seat_ && !withdrawn_; }
+    CoopStats report() const;
+    bool rejoined() const { return rejoined_; }
     bool detached() const { return offline_; }
     battle::EntityId seat() const { return seat_; }
     battle::EntityId controller() const { return controller_; }
@@ -79,6 +83,8 @@ private:
     battle::EntityId player_id_;
     battle::EntityId controller_ = 0;
     battle::EntityId withdrawn_ = 0;
+    CoopStats earlier_;
+    bool rejoined_ = false;
     bool offline_ = false;
     bool deciding_ = false;
     bool closed_ = false;
