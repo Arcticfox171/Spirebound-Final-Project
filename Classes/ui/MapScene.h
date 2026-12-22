@@ -20,10 +20,11 @@ public:
     bool initWithRun(std::shared_ptr<adventure::AdventureRun> run);
 
 private:
+    enum class DeckMode { View, Remove, Upgrade };
+
     void buildTopHud();
     void buildMapGraph();
     int nextLayer() const;
-    void locateNextLayer();
     void enterNode(int node_id);
     void startBattle(int node_id);
     void bindScroll(cocos2d::ui::ScrollView* scroll,
@@ -31,7 +32,8 @@ private:
 
     void openOverlay();
     void closeOverlay();
-    void showDeck(int camp_id = -1);
+    void showDeck(DeckMode mode = DeckMode::View, int camp_id = -1, float scroll_percent = 0);
+    void showUpgradePreview(int camp_id, std::size_t deck_index, float scroll_percent);
     void showCamp(int node_id);
     void showEvent(int node_id);
     void showLift(int node_id);
@@ -39,7 +41,6 @@ private:
 
     std::shared_ptr<adventure::AdventureRun> run_;
     std::shared_ptr<race::Room> race_;
-    cocos2d::ui::ScrollView* map_scroll_ = nullptr;
     cocos2d::Node* overlay_ = nullptr;
     std::optional<std::size_t> selected_card_;
     cocos2d::Label* tip_label_ = nullptr;

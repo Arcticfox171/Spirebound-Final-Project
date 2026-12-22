@@ -76,6 +76,16 @@ std::optional<RelicViewInfo> ContentBattleSession::findRelicInfo(const battle::R
     return std::nullopt;
 }
 
+std::optional<CardPreview> ContentBattleSession::previewCard(
+    const battle::CardId& id,
+    const battle::BattleState& state,
+    std::optional<battle::EntityId> target_enemy_id) const {
+    if (const auto* card = data_->findCard(id)) {
+        return ui::previewCard(*card, state, getLocalPlayerId(), target_enemy_id);
+    }
+    return std::nullopt;
+}
+
 void ContentBattleSession::setUpdateListener(UpdateCallback callback) {
     update_listener_ = std::move(callback);
 }

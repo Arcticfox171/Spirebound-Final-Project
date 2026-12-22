@@ -112,6 +112,9 @@ bool RewardScene::initWithOffer(std::shared_ptr<adventure::AdventureRun> run,
         cx - spacing * 0.5f * static_cast<float>(count > 1 ? count - 1 : 0);
     const float cards_y = gained_relic != nullptr ? cy - 42.0f : cy - 12.0f;
 
+    auto* tip = theme::EffectTip::create();
+    tip->useSideMargin(start_x - origin.x - hit_size.width * card_scale / 2);
+    addChild(tip, 5);
     for (std::size_t i = 0; i < count; ++i) {
         const std::string& card_id = offer_.cardChoices[i];
         const auto* spec = run_->data()->findCard(card_id);
@@ -131,7 +134,7 @@ bool RewardScene::initWithOffer(std::shared_ptr<adventure::AdventureRun> run,
         render.exhaust = spec->exhaust;
         render.affordable = true;
 
-        auto* card_node = theme::createSpireCardNode(render, card_scale);
+        auto* card_node = theme::createSpireCardNode(render, card_scale, tip);
         card_node->setPosition(cocos2d::Vec2(start_x + spacing * static_cast<float>(i), cards_y));
 
         const std::string chosen_id = card_id;

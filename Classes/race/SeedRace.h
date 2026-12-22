@@ -45,8 +45,10 @@ class Referee final : public lan::Battle {
 public:
     explicit Referee(std::shared_ptr<const content::GameplayData> data);
     std::string start(const std::array<lan::Player, 2>& players) override;
+    std::string startWithSeed(const std::array<lan::Player, 2>& players, std::uint32_t seed);
     std::string act(lan::Seat seat, const std::string& command) override;
     bool finished() const override { return board_.finished(); }
+    const Board& board() const { return board_; }
     std::string viewFor(lan::Seat) const override;
     std::uint64_t actionEpoch() const override { return 1; }
 

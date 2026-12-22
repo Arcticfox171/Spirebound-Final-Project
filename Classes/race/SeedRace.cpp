@@ -1,7 +1,6 @@
 #include "race/SeedRace.h"
 
 #include <algorithm>
-#include <random>
 #include <sstream>
 
 namespace race {
@@ -10,7 +9,7 @@ using adventure::NodeKind;
 using lan::Phase;
 
 lan::Config config(const content::GameplayData& data) {
-    lan::Config cfg{"spirebound-race-1", {}};
+    lan::Config cfg{"spirebound-race-2", {}};
     for (const auto& hero : data.characters()) cfg.characters.push_back(hero.id);
     return cfg;
 }
@@ -64,12 +63,15 @@ bool tookDamage(const std::vector<battle::BattleEvent>& log, battle::EntityId pl
 Referee::Referee(std::shared_ptr<const content::GameplayData> data) : map_(std::move(data)) {}
 
 std::string Referee::start(const std::array<lan::Player, 2>& players) {
+    return startWithSeed(players, adventure::AdventureRun::generateRandomSeed());
+}
+
+std::string Referee::startWithSeed(const std::array<lan::Player, 2>& players, std::uint32_t seed) {
     if (players[0].character != players[1].character) return "same_hero_required";
     const auto* hero = map_.data()->findCharacter(players[0].character);
-    if (!hero) return "unknown_character";
+    if (!hero || !seed || !map_.startNewRun(hero->id, seed)) return "invalid_config";
     board_ = {};
-    board_.seed = std::random_device{}();
-    if (!board_.seed) board_.seed = 1;
+    board_.seed = seed;
     for (auto& p : board_.players) p.hp = p.maxHp = hero->maxHp;
     fighting_.fill(-1);
     return {};
@@ -155,7 +157,7 @@ std::shared_ptr<adventure::AdventureRun> Room::begin() {
         !refresh()) return nullptr;
     seat_ = network.isHost() ? 0 : 1;
     auto run = std::make_shared<adventure::AdventureRun>(data);
-    if (!run->startNewRun(state.players[0].character, board_.seed, true) ||
+    if (!run->startNewRun(state.players[0].character, board_.seed) ||
         run->maxHp() != me().maxHp) return nullptr;
     return run;
 }

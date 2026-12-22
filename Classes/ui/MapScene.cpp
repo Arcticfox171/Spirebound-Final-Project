@@ -23,12 +23,14 @@ using cocos2d::Size;
 using cocos2d::Vec2;
 using cocos2d::ui::ScrollView;
 
-constexpr float kFloorHeight = 196.0f;
-constexpr float kBottomInset = 112.0f;
-constexpr float kMapHeight = kFloorHeight * (adventure::AdventureRun::kLayerCount - 1) + 200.0f;
+// Lay the chapter out left to right, preserving the order of branches on each floor.
+float floorX(int layer, float width) {
+    return 130.0f + (width - 260.0f) * layer / (adventure::AdventureRun::kLayerCount - 1);
+}
 
-Vec2 mapPosition(const adventure::MapNode& node, float width) {
-    return Vec2(width * node.normalizedX, kBottomInset + node.layer * kFloorHeight);
+Vec2 mapPosition(const adventure::MapNode& node, const Size& size) {
+    return Vec2(floorX(node.layer, size.width),
+                size.height * 0.5f + 8.0f + (0.5f - node.normalizedX) * 590.0f);
 }
 
 cocos2d::Node* mapStamp(NodeKind kind) {
@@ -58,32 +60,31 @@ cocos2d::Node* mapStamp(NodeKind kind) {
 }
 
 void drawTrail(cocos2d::DrawNode* draw, const Vec2& from, const Vec2& to,
-               bool active, bool cleared, NodeKind target) {
-    const Vec2 delta = to - from;
-    const float distance = delta.length();
-    const Vec2 dir = delta / distance;
+               bool active, bool cleared, bool boss) {
     const auto color = active ? Color4F(0.71f, 0.16f, 0.09f, 0.95f)
                      : cleared ? Color4F(0.53f, 0.17f, 0.10f, 0.84f)
                                : Color4F(0.34f, 0.22f, 0.14f, 0.47f);
-    // Leave a clear rectangle around the destination stamp and its two labels.
-    const bool boss = target == NodeKind::BossBattle;
-    const float half_width = (boss || (target == NodeKind::Event && !cleared)) ? 55.0f : 89.0f;
-    const float label_gap = std::min((boss ? 102.0f : 92.0f) / dir.y,
-                                     half_width / std::max(0.01f, std::abs(dir.x)));
-    const float end = distance - label_gap;
-    for (float pos = 48.0f; pos < end; pos += 18.0f) {
-        draw->drawSegment(from + dir * pos, from + dir * std::min(pos + 9.0f, end),
-                          active ? 3.0f : 2.0f, color);
+    // Turn between columns so even steep branches clear the labels under each stamp.
+    const Vec2 start = from + Vec2(44, 0);
+    const Vec2 end = to - Vec2(boss ? 56 : 46, 0);
+    const auto point = [&](float t) {
+        return start + Vec2((end.x - start.x) * t, (end.y - start.y) * t * t * (3 - 2 * t));
+    };
+    const int dashes = static_cast<int>(start.distance(end) / 14);
+    for (int i = 0; i < dashes; ++i) {
+        draw->drawSegment(point(static_cast<float>(i) / dashes), point((i + 0.5f) / dashes),
+                          active ? 2.8f : 1.8f, color);
+    }
+    if (active) {
+        draw->drawTriangle(end + Vec2(4, 0), end - Vec2(6, 6), end - Vec2(6, -6), color);
     }
 }
 
-void addStamp(ScrollView* scroll, const adventure::MapNode& node, bool reachable,
-              bool cleared, bool current) {
+cocos2d::Node* mapStampWithLabels(const adventure::MapNode& node, bool reachable,
+                                  bool cleared, bool current) {
     auto* root = cocos2d::Node::create();
-    root->setPosition(mapPosition(node, scroll->getContentSize().width));
-    scroll->addChild(root, 2);
     const bool boss = node.kind == NodeKind::BossBattle;
-    const float radius = boss ? 55.0f : 44.0f;
+    const float radius = boss ? 51.0f : 39.0f;
     if (reachable) {
         auto* ring = cocos2d::DrawNode::create();
         ring->drawSolidCircle(Vec2::ZERO, radius, 0, 60, Color4F(1, 0.76f, 0.24f, 0.48f));
@@ -118,6 +119,7 @@ void addStamp(ScrollView* scroll, const adventure::MapNode& node, bool reachable
     auto* subtitle = theme::createStyledLabel(node.subtitle, 14, Color3B(85, 61, 38), false);
     subtitle->setPositionY(-radius - 34);
     root->addChild(subtitle, 3);
+    return root;
 }
 
 }  // namespace
@@ -161,13 +163,15 @@ bool MapScene::initWithRun(std::shared_ptr<adventure::AdventureRun> run) {
 
     auto* progress = theme::createStyledLabel(
         "第 " + std::to_string(nextLayer() + 1) + " / " +
-            std::to_string(adventure::AdventureRun::kLayerCount) + " 层",
-        19, theme::kTextGold);
-    progress->setPosition(origin + Vec2(232, 34));
+            std::to_string(adventure::AdventureRun::kLayerCount) + " 层  ·  种子 " +
+            std::to_string(run_->seed()),
+        18, theme::kTextGold);
+    progress->setAnchorPoint(Vec2(0.0f, 0.5f));
+    progress->setPosition(origin + Vec2(176, 34));
     addChild(progress, 4);
     tip_label_ = theme::createStyledLabel(
-        "拖动地图或使用滚轮查看各层  ·  点击金色印记前进", 17, theme::kTextPrimary);
-    tip_label_->setPosition(origin + Vec2(visible_size.width / 2 - 36, 34));
+        "从左向右探索  ·  点击金色印记前进", 17, theme::kTextPrimary);
+    tip_label_->setPosition(origin + Vec2(visible_size.width / 2 + 88, 34));
     addChild(tip_label_, 4);
 
     auto* back_btn = theme::createActionButton(
@@ -230,7 +234,7 @@ void MapScene::buildTopHud() {
             addChild(icon, 6);
         }
         const auto* relic = run_->data()->findRelic(relic_id);
-        if (relic != nullptr) {
+        if (relic != nullptr && (!race_ || run_->relics().size() <= 2)) {
             auto* rname = theme::createStyledLabel(relic->name, 14.0f, theme::kTextBlue, true);
             rname->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
             rname->setPosition(cocos2d::Vec2(relic_x + 26.0f, hud_y));
@@ -285,7 +289,7 @@ void MapScene::bindScroll(ScrollView* scroll, std::function<void(const Vec2&)> o
 
     auto* mouse = cocos2d::EventListenerMouse::create();
     mouse->onMouseScroll = [this, scroll](cocos2d::EventMouse* event) {
-        if (scroll->getParent() != (overlay_ ? overlay_ : this)) {
+        if (scroll->getParent() != overlay_) {
             return;
         }
         const float range = scroll->getInnerContainerSize().height - scroll->getContentSize().height;
@@ -305,37 +309,24 @@ int MapScene::nextLayer() const {
     return current ? current->layer + 1 : 0;
 }
 
-void MapScene::locateNextLayer() {
-    map_scroll_->stopAutoScroll();
-    const float height = map_scroll_->getContentSize().height;
-    const float range = kMapHeight - height;
-    if (range <= 0) return;
-    const float center = kBottomInset + nextLayer() * kFloorHeight;
-    const float offset = std::clamp(center - height / 2, 0.0f, range);
-    map_scroll_->jumpToPercentVertical(100.0f * (1 - offset / range));
-}
-
 void MapScene::buildMapGraph() {
     const auto size = cocos2d::Director::getInstance()->getVisibleSize();
     const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
-    const float height = size.height - 126.0f;
-    auto* scroll = ScrollView::create();
-    map_scroll_ = scroll;
-    scroll->setAnchorPoint(Vec2::ZERO);
-    scroll->setPosition(origin + Vec2(0, 66));
-    scroll->setContentSize(Size(size.width, height));
-    scroll->setInnerContainerSize(Size(size.width, kMapHeight));
-    addChild(scroll, 1);
-
+    auto* board = cocos2d::Node::create();
+    board->setPosition(origin);
+    addChild(board, 1);
     auto* trails = cocos2d::DrawNode::create();
-    scroll->addChild(trails);
+    board->addChild(trails);
     for (int i = 0; i < adventure::AdventureRun::kLayerCount; ++i) {
-        const float y = kBottomInset + kFloorHeight * i;
-        auto* label = theme::createStyledLabel("第 " + std::to_string(i + 1) + " 层",
-                                               17, Color3B(96, 57, 32), false);
-        label->setPosition(114, y);
-        scroll->addChild(label);
-        trails->drawSegment({89, y - 17}, {139, y - 17}, 0.9f, Color4F(0.40f, 0.24f, 0.14f, 0.65f));
+        const float x = floorX(i, size.width);
+        const float y = size.height - 96;
+        const bool next = i == nextLayer();
+        auto* label = theme::createStyledLabel("第 " + std::to_string(i + 1) + " 层", 18,
+                                              next ? Color3B(144, 31, 19) : theme::kTextInk, false);
+        label->setPosition(x, y);
+        board->addChild(label);
+        trails->drawSegment({x - 36, y - 18}, {x + 36, y - 18}, next ? 2.0f : 0.8f,
+                            next ? Color4F(0.71f, 0.16f, 0.09f, 1) : Color4F(0.40f, 0.24f, 0.14f, 0.55f));
     }
 
     int lift_target = -1;
@@ -349,36 +340,28 @@ void MapScene::buildMapGraph() {
                 if (current && run_->canEnterNode(next_id)) lift_target = next_id;
                 continue;
             }
-            drawTrail(trails, mapPosition(node, size.width), mapPosition(*target, size.width),
+            drawTrail(trails, mapPosition(node, size), mapPosition(*target, size),
                       current && run_->canEnterNode(next_id),
                       run_->isNodeCleared(node.id) && run_->isNodeCleared(next_id),
-                      target->kind);
+                      target->kind == NodeKind::BossBattle);
         }
-        addStamp(scroll, node, run_->canEnterNode(node.id), run_->isNodeCleared(node.id), current);
+        auto* stamp = mapStampWithLabels(node, run_->canEnterNode(node.id),
+                                        run_->isNodeCleared(node.id), current);
+        stamp->setPosition(mapPosition(node, size));
+        board->addChild(stamp, 2);
+        // Include both captions in the hit area without overlapping adjacent floors.
+        auto* hit = cocos2d::Node::create();
+        hit->setPositionY(-19);
+        stamp->addChild(hit);
+        theme::attachCenteredClickHandler(hit, Size(184, 140), [this, id = node.id]() {
+            if (!overlay_) enterNode(id);
+        });
     }
-
-    bindScroll(scroll, [this, width = size.width](const Vec2& tap) {
-        if (overlay_) return;
-        for (const auto& node : run_->mapNodes()) {
-            const auto p = tap - mapPosition(node, width);
-            if (std::abs(p.x) <= 95 && p.y >= -94 && p.y <= 56) {
-                enterNode(node.id);
-                return;
-            }
-        }
-    });
-
-    locateNextLayer();
-    auto* focus = theme::createActionButton(
-        "定位路线", Size(136, 38), theme::kPanelFill, theme::kPanelBorder,
-        theme::kTextGold, 16, [this]() { locateNextLayer(); });
-    focus->setPosition(origin + Vec2(size.width - 88, 34));
-    addChild(focus, 4);
     if (lift_target >= 0) {
         auto* lift = theme::createActionButton(
             "升降梯 · 直达首领", Size(182, 38), theme::kCrimsonFill, theme::kGoldBorder,
             theme::kTextPrimary, 16, [this, lift_target]() { enterNode(lift_target); });
-        lift->setPosition(origin + Vec2(size.width - 267, 34));
+        lift->setPosition(origin + Vec2(size.width - 116, 34));
         addChild(lift, 4);
     }
 }
@@ -387,7 +370,7 @@ void MapScene::enterNode(int node_id) {
     const auto* node = run_->findNode(node_id);
     if (!node || !run_->canEnterNode(node_id)) {
         tip_label_->setColor(theme::kTextRed);
-        tip_label_->setString("此处无法进入。点击「定位路线」查看可选的金色印记。");
+        tip_label_->setString("此处无法进入，请选择带金色印记的节点。");
         return;
     }
 
@@ -446,7 +429,7 @@ void MapScene::startBattle(int node_id) {
     }
     if (race_) {
         race_->enterFight(node_id, run_->currentHp());
-        attachRaceHud(battle_scene, race_, {883, 692}, session);
+        attachRaceHud(battle_scene, race_, {772, 692}, session);
     }
     cocos2d::Director::getInstance()->replaceScene(battle_scene);
 }

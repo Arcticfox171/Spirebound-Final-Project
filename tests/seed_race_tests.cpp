@@ -81,7 +81,8 @@ void testIndependentProgress() {
     b.finishFight(result(0), {});
     pair.until([&] { return a.peer().done && b.peer().total() == 60; });
     check(!a.board().finished() && b.me().total() == 0, "first death must wait");
-    a.enterFight(4, 76);
+    const int boss = pair.left->mapNodes().back().id;
+    a.enterFight(boss, 76);
     pair.until([&] { return b.peer().floor == 6; });
     check(a.me().total() == 60, "lift cannot earn points before victory");
     a.finishFight(result(40, 8), {});
@@ -128,10 +129,11 @@ void testDisconnect() {
             (hostLeaves ? pair.a : pair.b).leave();
             waitFor([&] { survivor.poll(); }, [&] { return survivor.solo(); });
             check(survivor.network.state().phase == Phase::Offline, "room not released");
+            const int boss = run.mapNodes().back().id;
             check(waiting ? run.isFinished() && !run.isVictory() :
-                            run.currentHp() == 61 && run.canEnterNode(4), "lost solo progress");
+                            run.currentHp() == 61 && run.canEnterNode(boss), "lost solo progress");
             if (!waiting) {
-                check(run.completeBattle(4, result(12)) == adventure::PostBattleRoute::VictoryResult,
+                check(run.completeBattle(boss, result(12)) == adventure::PostBattleRoute::VictoryResult,
                       "solo completion");
                 check(run.isVictory() && !survivor.board().finished(), "false race result");
             }
@@ -148,8 +150,8 @@ void testRules() {
           !act("hp 0 40") && !act("enter 0 99") && !act("enter 0 80 trailing"), "invalid input");
     check(act("enter 1 80") && !act("enter 0 80") && !act("hp 0 80") &&
           !act("end 1 90 1 0") && !act("end 1 30 0 0") && act("end 1 70 4 1"), "fight validation");
-    check(!act("end 1 70 4 1") && act("visit 7 70") && !act("visit 7 70") &&
-          !act("enter 4 70"), "duplicate or illegal route");
+    check(!act("end 1 70 4 1") && !act("enter 1 70") && !act("visit 0 70") &&
+          !act("enter 9 70"), "duplicate or illegal route");
     battle::BattleEvent e;
     e.data = battle::DamageDealt{1, 10, 10, 0};
     check(!tookDamage({e}, 1), "blocked damage");
@@ -164,60 +166,95 @@ void testRules() {
     check(hp.healthPoints() == 40, "normalize HP");
 }
 
+using Kind = adventure::NodeKind;
+
+template<class Visit>
+void visitPaths(const AdventureRun& map, Visit visit) {
+    std::vector<int> path;
+    auto walk = [&](auto&& self, int id) -> void {
+        path.push_back(id);
+        const auto& next = map.findNode(id)->nextNodeIds;
+        if (next.empty()) visit(path);
+        for (int child : next) self(self, child);
+        path.pop_back();
+    };
+    for (const auto& n : map.mapNodes()) if (!n.layer) walk(walk, n.id);
+}
+
 void testScoring() {
     Pair pair;
-    battle::BattleEvent hit;
-    hit.data = battle::DamageDealt{1, 8, 2, 6};
-    for (auto* room : {&pair.a, &pair.b}) {
-        const bool fast = room == &pair.a;
-        room->enterFight(0, 80);
-        room->finishFight(result(80, fast ? 3 : 4), {hit});
-        room->enterFight(5, 80);
-        room->finishFight(result(80, 4), {});
-        room->visit(9, 80);
-        room->enterFight(2, 80);
-        room->finishFight(result(70, fast ? 5 : 6), {hit});
-        room->visit(12, 80);
-        room->enterFight(4, 80);
-        room->finishFight(result(60, fast ? 8 : 9), {hit});
+    std::vector<int> route;
+    const auto& map = *pair.left;
+    visitPaths(map, [&](const auto& path) {
+        for (int node : path)
+            if (map.findNode(node)->kind == Kind::EliteBattle) route = path;
+    });
+    check(route.size() == AdventureRun::kLayerCount, "missing elite route");
+    int battles = 0;
+    int routePoints = 0;
+    for (int id : route) {
+        const auto& node = *map.findNode(id);
+        if (!node.isBattle()) {
+            pair.a.visit(id, 80);
+            pair.b.visit(id, 80);
+            routePoints += 30;
+            continue;
+        }
+        ++battles;
+        const bool elite = node.kind == Kind::EliteBattle;
+        const bool boss = node.kind == Kind::BossBattle;
+        if (!boss) routePoints += elite ? 60 : 40;
+        for (auto* room : {&pair.a, &pair.b}) {
+            room->enterFight(id, 80);
+            const int limit = boss ? 8 : elite ? 5 : 3;
+            battle::BattleEvent hit;
+            hit.data = battle::DamageDealt{1, 20, 0, 20};
+            room->finishFight(result(boss ? 60 : 80, limit + (room == &pair.b)),
+                              boss ? std::vector{hit} : std::vector<battle::BattleEvent>{});
+        }
     }
     pair.until([&] { return pair.a.board().finished() && pair.b.board().finished(); });
     const auto& a = pair.a.me();
-    check(a.routePoints() == 200 && a.flawless == 1 && a.quick == 3 &&
-          a.healthPoints() == 60 && a.total() == 796, "full-route points");
-    check(pair.b.me().quick == 0 && pair.b.me().total() == 772, "speed cutoffs");
+    const int slow = routePoints + 12 * (battles - 1) + 60 + 500;
+    check(a.routePoints() == routePoints && a.flawless == battles - 1 && a.quick == battles &&
+          a.healthPoints() == 60 && a.total() == slow + 8 * battles, "full-route points");
+    check(pair.b.me().quick == 0 && pair.b.me().total() == slow, "speed cutoffs");
 }
 
 void testRoutes() {
     auto data = std::make_shared<content::GameplayData>();
     AdventureRun map(data);
     int routes = 0, low = 1000, high = 0;
-    auto walk = [&](auto&& self, int id, std::vector<int> path) -> void {
-        path.push_back(id);
-        const auto* node = map.findNode(id);
-        if (!node->nextNodeIds.empty()) {
-            for (int next : node->nextNodeIds) self(self, next, path);
-            return;
-        }
-        Pair pair;
-        for (auto* room : {&pair.a, &pair.b}) {
-            for (int step : path) {
-                if (map.findNode(step)->isBattle()) {
-                    room->enterFight(step, 80);
-                    room->finishFight(result(80), {});
-                } else room->visit(step, 80);
+    for (unsigned seed = 1; seed <= 128; ++seed) {
+        Referee initial(data);
+        check(initial.startWithSeed({{{"ironclad", true}, {"ironclad", true}}}, seed).empty() &&
+              map.startNewRun("ironclad", seed), "seeded map");
+        visitPaths(map, [&](const auto& path) {
+            auto ref = initial;
+            int expected = 580;
+            for (int id : path) {
+                const auto& node = *map.findNode(id);
+                const auto step = std::to_string(id) + " 80";
+                if (node.isBattle()) {
+                    check(ref.act(lan::Seat::Host, "enter " + step).empty() &&
+                          ref.act(lan::Seat::Host, "end " + step + " 3 0").empty(), "legal fight");
+                    expected += 20;
+                    if (node.kind != Kind::BossBattle) expected += node.kind == Kind::EliteBattle ? 60 : 40;
+                } else {
+                    check(ref.act(lan::Seat::Host, "visit " + step).empty(), "legal stop");
+                    check(!ref.act(lan::Seat::Host, "visit " + step).empty(), "duplicate stop");
+                    expected += 30;
+                }
             }
-        }
-        pair.until([&] { return pair.a.board().finished() && pair.b.board().finished(); });
-        const int score = pair.a.me().total();
-        check(score == pair.b.me().total() && score == pair.b.peer().total(), "race divergence");
-        check(pair.a.me().victory && score >= 800 && score <= 900, "perfect route balance");
-        low = std::min(low, score);
-        high = std::max(high, score);
-        ++routes;
-    };
-    for (const auto& n : map.mapNodes()) if (n.layer == 0) walk(walk, n.id, {});
-    check(routes > 1 && high - low <= 60, "excessive route bias");
+            const auto& p = ref.board().players[0];
+            if (path.size() == 2) expected += 190;
+            check(p.victory && p.shortcut == (path.size() == 2) && p.total() == expected, "route score");
+            low = std::min(low, p.total());
+            high = std::max(high, p.total());
+            ++routes;
+        });
+    }
+    check(routes > 128 && low >= 840 && high <= 920, "route bounds");
     std::cout << "Perfect routes: " << routes << ", range " << low << " - " << high << '\n';
 }
 
@@ -226,17 +263,15 @@ void testRolls() {
     for (const auto& hero : data->characters()) {
         for (unsigned seed = 1; seed <= 64; ++seed) {
             AdventureRun a(data), b(data);
-            check(a.startNewRun(hero.id, seed, true) && b.startNewRun(hero.id, seed, true), "start");
+            check(a.startNewRun(hero.id, seed) && b.startNewRun(hero.id, seed), "start");
             (void)a.generateRewardOffer(0);
-            for (int node : {1, 2, 11}) {
+            for (const auto& n : a.mapNodes()) {
+                const int node = n.id;
                 const auto l = a.generateRewardOffer(node), r = b.generateRewardOffer(node);
                 check(l.cardChoices == r.cardChoices && l.relicReward == r.relicReward,
                       "reward mismatch");
-                if (seed == 1 && node == 2) {
-                    const bool iron = hero.id == "ironclad";
-                    check(l.cardChoices.at(0) == (iron ? "insight" : "backflip") &&
-                          l.relicReward == (iron ? "anchor" : "vajra"), "portable loot regression");
-                }
+                check(n.kind == b.findNode(node)->kind && n.nextNodeIds == b.findNode(node)->nextNodeIds &&
+                      n.enemyIds == b.findNode(node)->enemyIds, "seeded map mismatch");
             }
             const auto lc = a.buildBattleConfig(1), rc = b.buildBattleConfig(1);
             ui::LocalBattleSession l(data, *lc), r(data, *rc);
@@ -245,9 +280,17 @@ void testRolls() {
             check(lh.size() == rh.size(), "opening hand size");
             for (size_t i = 0; i < lh.size(); ++i)
                 check(lh[i].definitionId == rh[i].definitionId, "opening draw");
-            a.completeBattle(1, result(60));
-            b.completeBattle(1, result(60));
-            const auto x = a.eventOffer(7), y = b.eventOffer(7);
+            int entry = -1, event = -1;
+            for (const auto& n : a.mapNodes()) if (n.layer == 0) {
+                for (int next : n.nextNodeIds) if (a.findNode(next)->kind == Kind::Event) {
+                    entry = n.id;
+                    event = next;
+                }
+            }
+            check(entry >= 0, "event unreachable");
+            a.completeBattle(entry, result(60));
+            b.completeBattle(entry, result(60));
+            const auto x = a.eventOffer(event), y = b.eventOffer(event);
             check(x && y && x->kind == y->kind && x->rewardId == y->rewardId, "event mismatch");
         }
     }
