@@ -224,8 +224,20 @@ bool BattleScene::initWithSession(std::shared_ptr<IBattleSession> session,
     on_finished_ = std::move(on_finished);
 
     session_->setUpdateListener(
-        [this](const battle::BattleState&, const std::vector<battle::BattleEvent>& events) {
-            selected_card_id_ = std::nullopt;
+        [this](const battle::BattleState& state, const std::vector<battle::BattleEvent>& events) {
+            // A teammate's action must not cancel a card awaiting a target.
+            if (selected_card_id_) {
+                const auto& players = state.players;
+                const auto me = std::find_if(players.begin(), players.end(), [this](const auto& p) {
+                    return p.unit.id == session_->getLocalPlayerId();
+                });
+                if (me == players.end() || me->turnEnded || me->unit.hp == 0 ||
+                    std::none_of(me->hand.begin(), me->hand.end(), [this](const auto& card) {
+                        return card.id == *selected_card_id_;
+                    })) {
+                    selected_card_id_.reset();
+                }
+            }
             const bool idle = pending_steps_.empty();
             enqueueBattleEvents(pending_steps_, events);
             if (idle) presentNextStep();
@@ -1042,13 +1054,14 @@ void BattleScene::rebuildFinishOverlay() {
     box->addChild(title);
 
     auto* sub = theme::createStyledLabel(
-        victory ? "点击继续领取战后奖励或进入结算" : "点击继续查看本次冒险结算",
+        isCooperative() ? "本场合作战斗已结束，返回房间可再次挑战。" :
+            (victory ? "点击继续领取战后奖励或进入结算" : "点击继续查看本次冒险结算"),
         17.0f, theme::kTextSecondary, true);
     sub->setPosition(cocos2d::Vec2(0.0f, 6.0f));
     box->addChild(sub);
 
     auto* continue_btn = theme::createActionButton(
-        "继 续 ▶", cocos2d::Size(204.0f, 50.0f),
+        isCooperative() ? "返回房间" : "继 续 ▶", cocos2d::Size(204.0f, 50.0f),
         victory ? theme::kBronzeFill : theme::kCrimsonFill, theme::kGoldBorder,
         theme::kTextGold, 21.0f, [this]() {
             if (finish_callback_invoked_) {
@@ -1332,7 +1345,7 @@ void BattleScene::onEndTurnClicked() {
 void BattleScene::submitBattleCommand(const battle::BattleCommand& command) {
     const auto result = session_->submitCommand(command);
     if (result.succeeded() && pending_steps_.empty()) {
-        showFeedback("操作已结算。", false);
+        showFeedback(isCooperative() ? "操作已提交。" : "操作已结算。", false);
     }
 }
 
@@ -1411,6 +1424,8 @@ std::string BattleScene::formatEventLine(const battle::BattleEvent& event) const
                                 return "[回合结束] " + resolveUnitName(e.unitId);
                             },
                             [this](const battle::CardDrawn& e) -> std::string {
+                                if (e.card.definitionId.empty())
+                                    return resolveUnitName(e.playerId) + " 抽了一张牌";
                                 return resolveUnitName(e.playerId) + " 抽到《" +
                                        resolveCardName(e.card.definitionId) + "》";
                             },

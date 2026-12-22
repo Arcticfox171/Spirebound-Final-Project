@@ -70,6 +70,17 @@ list(APPEND GAME_SOURCE
     Classes/content/Relic.cpp
 )
 
+# LAN co-op (Member D)
+add_subdirectory(LanRoom)
+list(APPEND GAME_HEADER
+    Classes/ui/LanLobbyScene.h
+    Classes/ui/battle/LanBattleSession.h
+)
+list(APPEND GAME_SOURCE
+    Classes/ui/LanLobbyScene.cpp
+    Classes/ui/battle/LanBattleSession.cpp
+)
+
 # Single-player adventure & shared UI (Member C)
 list(APPEND GAME_HEADER
     Classes/AppDelegate.h
@@ -85,6 +96,7 @@ list(APPEND GAME_HEADER
     Classes/ui/battle/BattlePresentation.h
     Classes/ui/battle/BattleScene.h
     Classes/ui/battle/IBattleSession.h
+    Classes/ui/battle/ContentBattleSession.h
     Classes/ui/battle/LocalBattleSession.h
 )
 list(APPEND GAME_SOURCE
@@ -100,6 +112,7 @@ list(APPEND GAME_SOURCE
     Classes/ui/UiTheme.cpp
     Classes/ui/battle/BattlePresentation.cpp
     Classes/ui/battle/BattleScene.cpp
+    Classes/ui/battle/ContentBattleSession.cpp
     Classes/ui/battle/LocalBattleSession.cpp
 )
 
@@ -126,7 +139,7 @@ set(ALL_CODE_FILES
 
 add_executable(${APP_NAME} ${ALL_CODE_FILES})
 
-target_link_libraries(${APP_NAME} cocos2d)
+target_link_libraries(${APP_NAME} cocos2d lan_room)
 target_include_directories(${APP_NAME}
     PRIVATE Classes
     PRIVATE ${COCOS2DX_ROOT_PATH}/cocos/audio/include/

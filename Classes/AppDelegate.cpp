@@ -1,6 +1,8 @@
 #include "AppDelegate.h"
 
+#include "ui/LanLobbyScene.h"
 #include "ui/MainMenuScene.h"
+#include "ui/MultiplayerEntry.h"
 
 namespace {
 
@@ -36,6 +38,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
     glview->setDesignResolutionSize(kDesignWidth, kDesignHeight,
                                     ResolutionPolicy::SHOW_ALL);
 
+    ui::MultiplayerEntry::setLauncher(ui::openLanLobby);
     auto* scene = ui::MainMenuScene::createScene();
     if (scene == nullptr) {
         return false;
