@@ -70,6 +70,17 @@ private:
     void onEndTurnClicked();
     void submitBattleCommand(const battle::BattleCommand& command);
 
+    void setupCardInteractionListeners();
+    void beginCardPickup(battle::CardInstanceId instance_id, const cocos2d::Vec2& pointer_pos);
+    void updatePointerPos(const cocos2d::Vec2& pointer_pos);
+    void finishCardInteraction(const cocos2d::Vec2& release_pos, bool from_drag_release);
+    void cancelCardSelection(bool show_notice = false);
+    void rebuildActiveCardNode();
+    void updateTargetingVisuals();
+    [[nodiscard]] float playZoneY() const;
+    [[nodiscard]] std::optional<battle::EntityId> enemyAtPoint(const cocos2d::Vec2& point) const;
+    [[nodiscard]] const battle::CardInstance* findHandCard(battle::CardInstanceId id) const;
+
     void showFeedback(const std::string& message, bool is_error);
     bool isCooperative() const;
     const battle::PlayerState* localPlayer() const;
@@ -88,18 +99,33 @@ private:
 
     std::optional<battle::CardInstanceId> selected_card_id_ = std::nullopt;
     std::optional<battle::EntityId> selected_enemy_id_ = std::nullopt;
+    bool card_is_single_target_ = false;
+    bool card_targets_all_enemies_ = false;
+    bool card_is_dragging_ = false;
+    cocos2d::Vec2 card_press_pos_ = cocos2d::Vec2::ZERO;
+    cocos2d::Vec2 pointer_pos_ = cocos2d::Vec2::ZERO;
+    std::optional<battle::EntityId> hovered_enemy_id_ = std::nullopt;
+    std::optional<battle::EntityId> active_card_preview_enemy_id_ = std::nullopt;
+    bool active_card_in_play_zone_ = false;
     bool log_visible_ = false;
     bool finish_callback_invoked_ = false;
     BattleModal active_modal_ = BattleModal::None;
 
     std::unordered_map<battle::EntityId, cocos2d::Vec2> unit_positions_;
     std::unordered_map<battle::EntityId, cocos2d::Node*> unit_sprites_;
+    std::unordered_map<battle::EntityId, cocos2d::Rect> enemy_hit_boxes_;
+    std::optional<cocos2d::Rect> local_player_hit_box_ = std::nullopt;
+    std::unordered_map<battle::CardInstanceId, cocos2d::Node*> hand_card_nodes_;
 
     cocos2d::Node* hud_layer_ = nullptr;
     cocos2d::Node* players_layer_ = nullptr;
     cocos2d::Node* enemies_layer_ = nullptr;
     cocos2d::Node* hand_layer_ = nullptr;
     cocos2d::Node* fx_layer_ = nullptr;
+    cocos2d::Node* targeting_layer_ = nullptr;
+    cocos2d::DrawNode* targeting_draw_ = nullptr;
+    cocos2d::Node* active_card_node_ = nullptr;
+    cocos2d::Label* play_zone_hint_ = nullptr;
     theme::EffectTip* effect_tip_ = nullptr;
     cocos2d::Node* log_panel_root_ = nullptr;
     cocos2d::Node* modal_layer_ = nullptr;
