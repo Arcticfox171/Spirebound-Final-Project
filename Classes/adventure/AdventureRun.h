@@ -16,19 +16,27 @@
 namespace adventure {
 
 // Manages single-player Chapter 1 progression: selected hero, persistent HP,
-// evolving deck, equipped relics, and branching map traversal.
+// evolving deck, equipped relics, and seed-driven branching map traversal.
 class AdventureRun {
 public:
     static constexpr int kLayerCount = 6;
+    static constexpr std::uint32_t kDefaultSeed = 1001;
 
     explicit AdventureRun(std::shared_ptr<const content::GameplayData> data);
 
     bool startNewRun(const std::string& character_id, std::uint32_t base_seed);
     bool restartRun(std::uint32_t new_seed);
+    bool replayRun();
+
+    [[nodiscard]] static std::optional<std::uint32_t> parseSeed(const std::string& text);
+    [[nodiscard]] static std::uint32_t generateRandomSeed(
+        std::optional<std::uint32_t> exclude = std::nullopt);
 
     [[nodiscard]] const std::shared_ptr<const content::GameplayData>& data() const noexcept {
         return data_;
     }
+
+    [[nodiscard]] std::uint32_t seed() const noexcept { return base_seed_; }
 
     [[nodiscard]] const std::string& chapterTitle() const noexcept { return chapter_title_; }
     [[nodiscard]] const std::string& characterId() const noexcept { return character_id_; }
@@ -82,7 +90,7 @@ public:
     bool claimRewardRelic(const std::string& relic_id);
 
 private:
-    void buildChapterMap();
+    void buildChapterMap(std::uint32_t seed);
     bool canVisit(int node_id, NodeKind kind) const;
     void clearNode(int node_id);
 
@@ -99,9 +107,10 @@ private:
     std::vector<std::string> relics_;
 
     std::vector<MapNode> nodes_;
+    int first_event_node_id_ = -1;
     int current_node_id_ = -1;  // -1 indicates chapter entrance (before Layer 0).
     std::set<int> cleared_nodes_;
-    std::uint32_t base_seed_ = 1001;
+    std::uint32_t base_seed_ = kDefaultSeed;
     bool finished_ = false;
     bool victory_ = false;
 };

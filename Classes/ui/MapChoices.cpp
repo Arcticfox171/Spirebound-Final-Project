@@ -141,8 +141,10 @@ void MapScene::finishChoice(bool success, const std::string& notice) {
 
 void MapScene::showLift(int node_id) {
     openOverlay();
+    const auto* current = run_->findNode(run_->currentNodeId());
+    const std::string caption = (current ? current->title : std::string("入口")) + "  ·  捷径";
     auto* panel = choicePanel(
-        overlay_, "孢子林径  ·  捷径", "旧升降梯",
+        overlay_, caption, "旧升降梯",
         "铁索仍在转动。乘上升降梯，便会直接抵达第六层。",
         theme::enemySpritePath("guardian"), "尖塔核心  ·  守护者",
         "将跳过第 2 至 5 层的战斗、营地和奖励，进入首领战后无法折返。",
@@ -154,7 +156,7 @@ void MapScene::showLift(int node_id) {
     addOption(panel, false, "继续探索第二层", theme::kSteelBlueFill, [this]() {
         closeOverlay();
         tip_label_->setColor(theme::kTextGold);
-        tip_label_->setString("请选择第二层的窃火暗巷或风蚀回廊。");
+        tip_label_->setString("请选择第二层带金色印记的节点继续探索。");
     });
     auto* hint = theme::createStyledLabel("选择第二层的节点后，升降梯将不再开放。", 16,
                                           theme::kTextSecondary);

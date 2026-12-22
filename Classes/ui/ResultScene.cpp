@@ -4,7 +4,6 @@
 #include "ui/MapScene.h"
 #include "ui/UiTheme.h"
 
-#include <chrono>
 #include <string>
 #include <utility>
 
@@ -87,7 +86,7 @@ bool ResultScene::initWithRun(std::shared_ptr<adventure::AdventureRun> run) {
     };
 
     const std::string detail =
-        "冒险角色：" + hero_name + "\n\n" +
+        "冒险角色：" + hero_name + "    |    冒险种子：" + std::to_string(run_->seed()) + "\n\n" +
         "剩余生命：" + std::to_string(run_->currentHp()) + " / " + std::to_string(run_->maxHp()) +
         "    |    通关节点：" + std::to_string(run_->clearedNodes().size()) + "\n\n" +
         "最终牌组：" + std::to_string(run_->deck().size()) + " 张\n" +
@@ -102,23 +101,31 @@ bool ResultScene::initWithRun(std::shared_ptr<adventure::AdventureRun> run) {
     summary->addChild(detail_lbl);
 
     auto* menu_btn = theme::createActionButton(
-        "返回主菜单", cocos2d::Size(220.0f, 54.0f), theme::kPanelFillSoft, theme::kPanelBorder,
-        theme::kTextPrimary, 22.0f, []() {
+        "返回主菜单", cocos2d::Size(210.0f, 54.0f), theme::kPanelFillSoft, theme::kPanelBorder,
+        theme::kTextPrimary, 21.0f, []() {
             cocos2d::Director::getInstance()->replaceScene(MainMenuScene::createScene());
         });
-    menu_btn->setPosition(cocos2d::Vec2(cx - 144.0f, origin.y + 84.0f));
+    menu_btn->setPosition(cocos2d::Vec2(cx - 246.0f, origin.y + 84.0f));
     addChild(menu_btn, 3);
 
+    auto* replay_btn = theme::createActionButton(
+        "同种子复盘", cocos2d::Size(210.0f, 54.0f), theme::kSteelBlueFill, theme::kGoldBorder,
+        theme::kTextPrimary, 21.0f, [this]() {
+            run_->replayRun();
+            cocos2d::Director::getInstance()->replaceScene(MapScene::createScene(
+                run_, "已按种子 " + std::to_string(run_->seed()) + " 重新开始，路线与随机项与上局一致。"));
+        });
+    replay_btn->setPosition(cocos2d::Vec2(cx, origin.y + 84.0f));
+    addChild(replay_btn, 3);
+
     auto* restart_btn = theme::createActionButton(
-        "重新开始", cocos2d::Size(220.0f, 54.0f), theme::kBronzeFill, theme::kGoldBorder,
-        theme::kTextGold, 22.0f, [this]() {
-            const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                    std::chrono::steady_clock::now().time_since_epoch())
-                                    .count();
-            run_->restartRun(static_cast<std::uint32_t>(now_ms & 0xFFFFFFFFu));
+        "新种子重开", cocos2d::Size(210.0f, 54.0f), theme::kBronzeFill, theme::kGoldBorder,
+        theme::kTextGold, 21.0f, [this]() {
+            const auto new_seed = adventure::AdventureRun::generateRandomSeed(run_->seed());
+            run_->restartRun(new_seed);
             cocos2d::Director::getInstance()->replaceScene(MapScene::createScene(run_));
         });
-    restart_btn->setPosition(cocos2d::Vec2(cx + 144.0f, origin.y + 84.0f));
+    restart_btn->setPosition(cocos2d::Vec2(cx + 246.0f, origin.y + 84.0f));
     addChild(restart_btn, 3);
 
     return true;

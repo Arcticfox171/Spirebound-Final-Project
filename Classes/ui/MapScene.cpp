@@ -159,13 +159,15 @@ bool MapScene::initWithRun(std::shared_ptr<adventure::AdventureRun> run) {
 
     auto* progress = theme::createStyledLabel(
         "第 " + std::to_string(nextLayer() + 1) + " / " +
-            std::to_string(adventure::AdventureRun::kLayerCount) + " 层",
-        19, theme::kTextGold);
-    progress->setPosition(origin + Vec2(232, 34));
+            std::to_string(adventure::AdventureRun::kLayerCount) + " 层  ·  种子 " +
+            std::to_string(run_->seed()),
+        18, theme::kTextGold);
+    progress->setAnchorPoint(Vec2(0.0f, 0.5f));
+    progress->setPosition(origin + Vec2(176, 34));
     addChild(progress, 4);
     tip_label_ = theme::createStyledLabel(
         "从左向右探索  ·  点击金色印记前进", 17, theme::kTextPrimary);
-    tip_label_->setPosition(origin + Vec2(visible_size.width / 2 - 36, 34));
+    tip_label_->setPosition(origin + Vec2(visible_size.width / 2 + 88, 34));
     addChild(tip_label_, 4);
 
     auto* back_btn = theme::createActionButton(
