@@ -25,7 +25,8 @@ bool AppDelegate::applicationDidFinishLaunching() {
     (CC_TARGET_PLATFORM == CC_PLATFORM_MAC) ||   \
     (CC_TARGET_PLATFORM == CC_PLATFORM_LINUX)
         glview = cocos2d::GLViewImpl::createWithRect(
-            kWindowTitle, cocos2d::Rect(0.0f, 0.0f, kDesignWidth, kDesignHeight));
+            kWindowTitle, cocos2d::Rect(0.0f, 0.0f, kDesignWidth, kDesignHeight),
+            1.0f, /*resizable=*/true);
 #else
         glview = cocos2d::GLViewImpl::create(kWindowTitle);
 #endif

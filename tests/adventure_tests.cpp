@@ -145,6 +145,82 @@ void camps() {
     }
 }
 
+battle::CardInstanceId drawUntilInHand(ui::LocalBattleSession& session, const std::string& id) {
+    for (int turn = 0; turn < 3; ++turn) {
+        for (const auto& card : session.getState().players.front().hand) {
+            if (card.definitionId == id) return card.id;
+        }
+        check(session.submitCommand({1, battle::EndTurn{}}).succeeded(), "end turn to draw upgrade");
+    }
+    throw std::runtime_error("upgraded card missing from battle");
+}
+
+void campUpgrades() {
+    for (const auto& hero : data->characters()) {
+        auto run = start(hero.id);
+        check(!run.previewCampUpgrade(9, 1) && !run.upgradeCardAtCamp(9, 1), "early upgrade");
+        win(run, 0, 59);
+        win(run, 6, 54);
+        const auto original = run.deck();
+        check(!run.upgradeCardAtCamp(9, original.size()) && !run.upgradeCardAtCamp(12, 1),
+              "invalid index or unreachable camp");
+        const auto* plus = run.previewCampUpgrade(9, 1);
+        check(plus && plus->id == "strike+" && run.previewCampUpgrade(9, 1) == plus &&
+                  run.deck() == original && run.upgradedCards().empty() && run.canEnterNode(9),
+              "preview changed the run");
+        auto cancelled = run;
+        check(cancelled.restAtCamp(9) && !cancelled.upgradeCardAtCamp(9, 1), "rest after preview");
+        check(run.upgradeCardAtCamp(9, 1), "first camp upgrade");
+        auto expected = original;
+        expected[1] = "strike+";
+        check(run.deck() == expected && run.currentHp() == 54 && run.addedCards().empty() &&
+                  run.removedCards().empty() && run.upgradedCards() == std::vector<std::string>{"strike+"},
+              "upgrade changed other copies, HP, or reward history");
+        check(!run.upgradeCardAtCamp(9, 0) && !run.restAtCamp(9) && !run.removeCardAtCamp(9, 0) &&
+                  !run.upgradeCardAtCamp(11, 0), "repeated camp or upgrade at battle node");
+
+        const auto config = run.buildBattleConfig(11);
+        check(config && config->players.front().deck == expected, "lost upgrade after camp");
+        ui::LocalBattleSession session(data, *config);
+        check(session.startupStatus().succeeded(), "upgraded deck failed to load");
+        const auto strike = drawUntilInHand(session, "strike+");
+        const auto enemy = session.getState().enemies.front().unit;
+        check(session.submitCommand({1, battle::PlayCard{strike, enemy.id}}).succeeded() &&
+                  session.getState().enemies.front().unit.hp == enemy.hp - 9, "upgraded strike damage");
+
+        win(run, 11, 40);
+        check(!run.previewCampUpgrade(12, 1) && !run.upgradeCardAtCamp(12, 1) &&
+                  run.canEnterNode(12) && run.deck() == expected, "upgraded the same copy twice");
+        auto removal = run;
+        check(removal.removeCardAtCamp(12, 1) && removal.removedCards().back() == "strike+" &&
+                  !removal.upgradeCardAtCamp(12, 0), "remove upgraded copy");
+        check(run.upgradeCardAtCamp(12, 0), "upgrade a different copy at second camp");
+        expected[0] = "strike+";
+        check(run.buildBattleConfig(4).value().players.front().deck == expected &&
+                  run.upgradedCards().size() == 2, "boss deck missing upgrades");
+        check(run.restartRun(7) && run.deck() == original && run.upgradedCards().empty(),
+              "upgrade leaked into next run");
+    }
+
+    // Barricade's text stays the same. Its upgrade must actually reduce the cost.
+    auto run = start("ironclad");
+    win(run, 0, 63);
+    check(run.claimRewardCard("barricade"), "reward setup");
+    win(run, 6, 56);
+    check(run.restAtCamp(9), "first camp rest");
+    win(run, 11, 52);
+    const auto index = run.deck().size() - 1;
+    const auto* upgrade = run.previewCampUpgrade(12, index);
+    check(upgrade && upgrade->cost == 2 && run.upgradeCardAtCamp(12, index) &&
+              run.addedCards().back() == "barricade", "reward cost preview or history");
+    ui::LocalBattleSession boss(data, run.buildBattleConfig(4).value());
+    check(boss.startupStatus().succeeded(), "boss with upgraded reward");
+    const auto card = drawUntilInHand(boss, "barricade+");
+    check(boss.submitCommand({1, battle::PlayCard{card, std::nullopt}}).succeeded() &&
+              boss.getState().players.front().energy == 1 &&
+              boss.getState().players.front().unit.barricade, "upgraded reward cost or effect");
+}
+
 void events() {
     std::set<EventKind> first_events;
     for (unsigned seed = 1; seed <= 16; ++seed) {
@@ -225,9 +301,10 @@ int main() {
     try {
         allRoutes();
         camps();
+        campUpgrades();
         events();
         interruptedRun();
-        std::cout << "Camp, event, defeat and restart checks passed\n";
+        std::cout << "Camp, upgrade, event, defeat and restart checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

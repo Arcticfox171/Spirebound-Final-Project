@@ -63,15 +63,20 @@ Node* choicePanel(Node* parent, const std::string& caption, const std::string& t
     return panel;
 }
 
-void addOption(Node* panel, bool left, const std::string& text, const cocos2d::Color4F& fill,
-               std::function<void()> callback) {
+void addPanelButton(Node* panel, float x, float width, const std::string& text,
+                    const cocos2d::Color4F& fill, std::function<void()> callback) {
     const bool enabled = static_cast<bool>(callback);
     auto* button = theme::createActionButton(
-        text, Size(310, 52), enabled ? fill : theme::kPanelFill,
+        text, Size(width, 52), enabled ? fill : theme::kPanelFill,
         enabled ? theme::kGoldBorder : theme::kPanelBorder,
         enabled ? theme::kTextPrimary : theme::kTextSecondary, 19, std::move(callback));
-    button->setPosition(left ? -168.0f : 168.0f, -116);
+    button->setPosition(x, -116);
     panel->addChild(button);
+}
+
+void addOption(Node* panel, bool left, const std::string& text, const cocos2d::Color4F& fill,
+               std::function<void()> callback) {
+    addPanelButton(panel, left ? -168.0f : 168.0f, 310, text, fill, std::move(callback));
 }
 
 battle::CardType toBattleCardType(content::CardSpec::Kind kind) {
@@ -84,6 +89,19 @@ battle::CardType toBattleCardType(content::CardSpec::Kind kind) {
             return battle::CardType::Power;
     }
     return battle::CardType::Skill;
+}
+
+Node* deckCard(const content::CardSpec& spec, const std::string& hero, float scale) {
+    theme::CardRenderSpec render;
+    render.id = spec.id;
+    render.name = spec.name;
+    render.description = spec.description;
+    render.ownerCharacterId = spec.rarity == content::CardRarity::Basic ? hero : spec.characterId;
+    render.cost = spec.cost;
+    render.type = toBattleCardType(spec.kind);
+    render.isRare = spec.rarity == content::CardRarity::Rare;
+    render.exhaust = spec.exhaust;
+    return theme::createSpireCardNode(render, scale);
 }
 
 }  // namespace
@@ -103,6 +121,9 @@ void MapScene::openOverlay() {
 
 void MapScene::closeOverlay() {
     if (overlay_) {
+        // ScrollView::onTouchEnded still runs release logic after our tap replaces the overlay.
+        overlay_->retain();
+        overlay_->autorelease();
         overlay_->removeFromParent();
         overlay_ = nullptr;
     }
@@ -144,21 +165,35 @@ void MapScene::showLift(int node_id) {
 
 void MapScene::showCamp(int node_id) {
     const int heal = run_->campRecovery();
+    const auto& deck = run_->deck();
+    bool can_upgrade = false;
+    for (std::size_t i = 0; i < deck.size(); ++i) {
+        if (run_->previewCampUpgrade(node_id, i)) {
+            can_upgrade = true;
+            break;
+        }
+    }
     openOverlay();
     auto* panel = choicePanel(
         overlay_, "营 地", run_->findNode(node_id)->title,
-        "风声渐息，火塘还暖。你可以休息片刻，或整理一下牌组。",
+        "火塘旁有一座尚温的锻炉。每处营地只能选择一项行动。",
         "art/card_bandage_up.png",
         "生命 " + std::to_string(run_->currentHp()) + " / " + std::to_string(run_->maxHp()) +
-            "    ·    牌组 " + std::to_string(run_->deck().size()) + " 张",
-        "休息可恢复生命上限的 30%，也可以改为移除一张牌。", [this]() { closeOverlay(); });
+            "    ·    牌组 " + std::to_string(deck.size()) + " 张",
+        "休息恢复生命上限的 30%，也可锻造或移除一张牌。", [this]() { closeOverlay(); });
     const std::string recovery = heal ? "恢复 " + std::to_string(heal) + " 点生命" : "保持满血";
-    addOption(panel, true, "休息  ·  " + recovery, theme::kEmeraldFill,
-              [this, node_id, recovery]() {
-                  finishChoice(run_->restAtCamp(node_id), "营地休整完毕，" + recovery + "。");
-              });
-    addOption(panel, false, "选择要移除的牌", theme::kSteelBlueFill,
-              [this, node_id]() { showDeck(node_id); });
+    addPanelButton(panel, -246, 226, "休息  ·  " + recovery, theme::kEmeraldFill,
+                   [this, node_id, recovery]() {
+                       finishChoice(run_->restAtCamp(node_id), "营地休整完毕，" + recovery + "。");
+                   });
+    if (can_upgrade) {
+        addPanelButton(panel, 0, 226, "锻造卡牌", theme::kBronzeFill,
+                       [this, node_id]() { showDeck(DeckMode::Upgrade, node_id); });
+    } else {
+        addPanelButton(panel, 0, 226, "没有可锻造的牌", theme::kPanelFill, nullptr);
+    }
+    addPanelButton(panel, 246, 226, "移除卡牌", theme::kSteelBlueFill,
+                   [this, node_id]() { showDeck(DeckMode::Remove, node_id); });
 }
 
 void MapScene::showEvent(int node_id) {
@@ -208,9 +243,10 @@ void MapScene::showEvent(int node_id) {
     });
 }
 
-void MapScene::showDeck(int camp_id) {
+void MapScene::showDeck(DeckMode mode, int camp_id, float scroll_percent) {
     openOverlay();
-    const bool removing = camp_id >= 0;
+    const bool removing = mode == DeckMode::Remove;
+    const bool upgrading = mode == DeckMode::Upgrade;
     const auto center = screenCenter();
     const auto& deck = run_->deck();
     overlay_->addChild(cocos2d::LayerColor::create(theme::kBgDark), 1);
@@ -220,9 +256,10 @@ void MapScene::showDeck(int camp_id) {
     }
     rules->setPosition(center);
     overlay_->addChild(rules, 1);
-    auto* heading = theme::createStyledLabel(
-        removing ? "选择一张牌，再确认移除" : "当前冒险牌组（共 " + std::to_string(deck.size()) + " 张）",
-        28, theme::kTextGold);
+    std::string title = "当前冒险牌组（共 " + std::to_string(deck.size()) + " 张）";
+    if (removing) title = "选择一张牌，再确认移除";
+    if (upgrading) title = "选择一张牌，预览锻造效果";
+    auto* heading = theme::createStyledLabel(title, 28, theme::kTextGold);
     heading->setPosition(center + Vec2(0, 308));
     overlay_->addChild(heading, 2);
 
@@ -249,31 +286,35 @@ void MapScene::showDeck(int camp_id) {
         if (spec == nullptr) {
             continue;
         }
-        theme::CardRenderSpec render;
-        render.id = spec->id;
-        render.name = spec->name;
-        render.description = spec->description;
-        const bool is_starter_basic =
-            (spec->id == "strike" || spec->id == "strike+" || spec->id == "defend" ||
-             spec->id == "defend+");
-        render.ownerCharacterId = is_starter_basic ? run_->characterId() : spec->characterId;
-        render.cost = spec->cost;
-        render.type = toBattleCardType(spec->kind);
-        render.isRare = (spec->rarity == content::CardRarity::Rare);
-        render.exhaust = spec->exhaust;
-        render.affordable = true;
-
-        auto* card_node = theme::createSpireCardNode(render, kCardScale);
+        auto* card_node = deckCard(*spec, run_->characterId(), kCardScale);
         const int col = static_cast<int>(i % kCols);
         const int row = static_cast<int>(i / kCols);
         const float x = 112.0f + static_cast<float>(col) * kCellW;
         const float y = inner_h - 4.0f - (static_cast<float>(row) + 0.5f) * kCellH;
         card_node->setPosition(cocos2d::Vec2(x, y));
         scroll->addChild(card_node, 1);
+        if (upgrading && !run_->previewCampUpgrade(camp_id, i)) {
+            auto* badge = theme::createBoxNode(Size(kCardW, 38), theme::kPanelFill,
+                                               theme::kPanelBorder);
+            badge->addChild(theme::createStyledLabel("已锻造", 18, theme::kTextGreen));
+            badge->setPosition(x, y);
+            scroll->addChild(badge, 2);
+            continue;
+        }
         cells[i] = cocos2d::Rect(x - kCardW / 2, y - kCardH / 2, kCardW, kCardH);
     }
 
-    if (removing) {
+    if (upgrading) {
+        bindScroll(scroll, [this, camp_id, scroll, cells = std::move(cells)](const Vec2& tap) {
+            for (std::size_t i = 0; i < cells.size(); ++i) {
+                if (!cells[i].containsPoint(tap)) continue;
+                const bool scrollable = scroll->getInnerContainerSize().height >
+                                        scroll->getContentSize().height;
+                showUpgradePreview(camp_id, i, scrollable ? scroll->getScrolledPercentVertical() : 0);
+                return;
+            }
+        });
+    } else if (removing) {
         auto* highlight = theme::createBoxNode(Size(kCardW + 10, kCardH + 10), theme::kBronzeFill,
                                                theme::kGoldBorder);
         highlight->setVisible(false);
@@ -313,15 +354,68 @@ void MapScene::showDeck(int camp_id) {
     } else {
         bindScroll(scroll);
     }
-    scroll->jumpToTop();
+    scroll->jumpToPercentVertical(std::clamp(scroll_percent, 0.0f, 100.0f));
     auto* back = theme::createActionButton(
-        removing ? "返回营地" : "返回地图", Size(190, 46), theme::kPanelFillSoft, theme::kGoldBorder,
-        theme::kTextPrimary, 19, [this, camp_id]() {
+        mode == DeckMode::View ? "返回地图" : "返回营地", Size(190, 46), theme::kPanelFillSoft,
+        theme::kGoldBorder, theme::kTextPrimary, 19, [this, camp_id]() {
             if (camp_id >= 0) showCamp(camp_id);
             else closeOverlay();
         });
     back->setPosition(center + Vec2(removing ? -250.0f : 0.0f, -314));
     overlay_->addChild(back, 3);
+}
+
+void MapScene::showUpgradePreview(int camp_id, std::size_t deck_index, float scroll_percent) {
+    const auto* upgrade = run_->previewCampUpgrade(camp_id, deck_index);
+    if (!upgrade) return;
+    const auto* original = run_->data()->findCard(run_->deck()[deck_index]);
+    if (!original) return;
+
+    openOverlay();
+    auto* panel = Node::create();
+    panel->setPosition(screenCenter());
+    overlay_->addChild(panel, 2);
+    panel->addChild(theme::createBoxNode(Size(832, 612), {0.09f, 0.10f, 0.14f, 1},
+                                         theme::kGoldBorder));
+    auto* title = theme::createStyledLabel("锻造预览", 32, theme::kTextGold);
+    title->setPositionY(264);
+    panel->addChild(title);
+
+    const auto addCard = [this, panel](const content::CardSpec& spec, float x, bool upgraded) {
+        const std::string caption = upgraded ? "锻造后" : "当前卡牌";
+        auto* label = theme::createStyledLabel(caption + "  ·  " + std::to_string(spec.cost) + " 费",
+                                               19, upgraded ? theme::kTextGreen : theme::kTextSecondary);
+        label->setPosition(x, 210);
+        panel->addChild(label);
+        auto* card = deckCard(spec, run_->characterId(), 1.0f);
+        card->setPosition(x, 14);
+        panel->addChild(card);
+    };
+    addCard(*original, -184, false);
+    addCard(*upgrade, 184, true);
+    auto* arrow = theme::createStyledLabel("→", 46, theme::kTextGold);
+    arrow->setPositionY(14);
+    panel->addChild(arrow);
+
+    auto* hint = theme::createStyledLabel("只升级选中的这一张。确认后将离开营地。", 17,
+                                          theme::kTextSecondary);
+    hint->setPositionY(-195);
+    panel->addChild(hint);
+    auto* back = theme::createActionButton(
+        "重选卡牌", Size(246, 52), theme::kPanelFillSoft, theme::kPanelBorder,
+        theme::kTextPrimary, 20, [this, camp_id, scroll_percent]() {
+            showDeck(DeckMode::Upgrade, camp_id, scroll_percent);
+        });
+    back->setPosition(-184, -252);
+    panel->addChild(back);
+    auto* confirm = theme::createActionButton(
+        "确认锻造", Size(246, 52), theme::kBronzeFill, theme::kGoldBorder,
+        theme::kTextGold, 20, [this, camp_id, deck_index, name = upgrade->name]() {
+            finishChoice(run_->upgradeCardAtCamp(camp_id, deck_index),
+                         "锻造完成，已升级为「" + name + "」。");
+        });
+    confirm->setPosition(184, -252);
+    panel->addChild(confirm);
 }
 
 }  // namespace ui

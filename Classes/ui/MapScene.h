@@ -18,6 +18,8 @@ public:
     bool initWithRun(std::shared_ptr<adventure::AdventureRun> run);
 
 private:
+    enum class DeckMode { View, Remove, Upgrade };
+
     void buildTopHud();
     void buildMapGraph();
     int nextLayer() const;
@@ -29,7 +31,8 @@ private:
 
     void openOverlay();
     void closeOverlay();
-    void showDeck(int camp_id = -1);
+    void showDeck(DeckMode mode = DeckMode::View, int camp_id = -1, float scroll_percent = 0);
+    void showUpgradePreview(int camp_id, std::size_t deck_index, float scroll_percent);
     void showCamp(int node_id);
     void showEvent(int node_id);
     void showLift(int node_id);

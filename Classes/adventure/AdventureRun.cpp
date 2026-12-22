@@ -31,7 +31,7 @@ void AdventureRun::buildChapterMap() {
 
         {8, 2, "骸骨矿坑", "普通 · 大颚虫与红虱虫", NodeKind::NormalBattle,
          {"jaw_worm", "red_louse"}, {2}, 0.24f},
-        {9, 2, "避风火塘", "营地 · 休息或移除卡牌", NodeKind::Camp, {}, {2, 11}, 0.47f},
+        {9, 2, "避风火塘", "营地 · 休息、锻造或移除", NodeKind::Camp, {}, {2, 11}, 0.47f},
         {3, 2, "菌影裂隙", "普通 · 真菌兽与红虱虫", NodeKind::NormalBattle,
          {"fungi_beast", "red_louse"}, {11, 10}, 0.74f},
 
@@ -41,7 +41,7 @@ void AdventureRun::buildChapterMap() {
          {"sentry"}, {12, 13}, 0.50f},
         {10, 3, "埋灰密室", "随机事件", NodeKind::Event, {}, {13}, 0.78f},
 
-        {12, 4, "余烬营地", "营地 · 休息或移除卡牌", NodeKind::Camp, {}, {4}, 0.34f},
+        {12, 4, "余烬营地", "营地 · 休息、锻造或移除", NodeKind::Camp, {}, {4}, 0.34f},
         {13, 4, "烬门伏兵", "普通 · 真菌兽与卑鄙地精", NodeKind::NormalBattle,
          {"fungi_beast", "sneaky_gremlin"}, {4}, 0.66f},
 
@@ -65,6 +65,7 @@ bool AdventureRun::startNewRun(const std::string& character_id, std::uint32_t ba
     deck_ = hero->startingDeck();
     added_cards_.clear();
     removed_cards_.clear();
+    upgraded_cards_.clear();
     relics_.clear();
     if (!hero->starterRelic.empty()) {
         relics_.push_back(hero->starterRelic);
@@ -149,6 +150,30 @@ bool AdventureRun::removeCardAtCamp(int node_id, std::size_t deck_index) {
     }
     removed_cards_.push_back(deck_[deck_index]);
     deck_.erase(deck_.begin() + static_cast<std::ptrdiff_t>(deck_index));
+    clearNode(node_id);
+    return true;
+}
+
+const content::CardSpec* AdventureRun::previewCampUpgrade(int node_id,
+                                                         std::size_t deck_index) const {
+    if (!canVisit(node_id, NodeKind::Camp) || deck_index >= deck_.size()) {
+        return nullptr;
+    }
+    const auto& id = deck_[deck_index];
+    if (id.empty() || id.back() == '+') {
+        return nullptr;
+    }
+    return data_->findCard(id + "+");
+}
+
+bool AdventureRun::upgradeCardAtCamp(int node_id, std::size_t deck_index) {
+    const auto* upgrade = previewCampUpgrade(node_id, deck_index);
+    if (!upgrade) {
+        return false;
+    }
+    // Upgrade only the selected copy, preserving the order and size of the deck.
+    deck_[deck_index] = upgrade->id;
+    upgraded_cards_.push_back(upgrade->id);
     clearNode(node_id);
     return true;
 }

@@ -43,6 +43,9 @@ public:
     [[nodiscard]] const std::vector<std::string>& removedCards() const noexcept {
         return removed_cards_;
     }
+    [[nodiscard]] const std::vector<std::string>& upgradedCards() const noexcept {
+        return upgraded_cards_;
+    }
     [[nodiscard]] const std::vector<std::string>& relics() const noexcept { return relics_; }
     [[nodiscard]] const std::vector<MapNode>& mapNodes() const noexcept { return nodes_; }
 
@@ -59,6 +62,9 @@ public:
     [[nodiscard]] int campRecovery() const noexcept;
     bool restAtCamp(int node_id);
     bool removeCardAtCamp(int node_id, std::size_t deck_index);
+    [[nodiscard]] const content::CardSpec* previewCampUpgrade(int node_id,
+                                                             std::size_t deck_index) const;
+    bool upgradeCardAtCamp(int node_id, std::size_t deck_index);
     [[nodiscard]] std::optional<EventOffer> eventOffer(int node_id) const;
     bool resolveEvent(int node_id, EventChoice choice);
 
@@ -89,6 +95,7 @@ private:
     std::vector<std::string> deck_;
     std::vector<std::string> added_cards_;
     std::vector<std::string> removed_cards_;
+    std::vector<std::string> upgraded_cards_;
     std::vector<std::string> relics_;
 
     std::vector<MapNode> nodes_;

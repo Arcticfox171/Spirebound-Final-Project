@@ -92,6 +92,7 @@ bool ResultScene::initWithRun(std::shared_ptr<adventure::AdventureRun> run) {
         "    |    通关节点：" + std::to_string(run_->clearedNodes().size()) + "\n\n" +
         "最终牌组：" + std::to_string(run_->deck().size()) + " 张\n" +
         "本局获得卡牌：" + card_names(run_->addedCards()) + "\n" +
+        "营地锻造卡牌：" + card_names(run_->upgradedCards()) + "\n" +
         "营地移除卡牌：" + card_names(run_->removedCards()) + "\n\n" +
         "持有遗物：" + relics_text;
 
