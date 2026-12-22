@@ -17,7 +17,6 @@
 - `LanRoom/` 提供 TCP 房间和战斗协议。`Classes/ui/LanLobbyScene.*` 与 `Classes/ui/battle/LanBattleSession.*` 负责联机界面和战斗同步（成员 D）。
 - `proj.win32/`、`proj.linux/`：桌面平台启动入口
 - `Resources/art/`：场景背景、角色/敌人立绘、遗物、卡框、卡牌插画与图标资源
-- `archive/art/` 存放已停用的卡牌与遗物插画，运行包无需包含此目录。
 - `Resources/fonts/`：跨平台开源中文字体及许可文件
 
 ## 本地构建（Windows + Visual Studio）
