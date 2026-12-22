@@ -77,6 +77,42 @@ void testRoom() {
     check(outdated.takeNotice() == "version_mismatch", "version mismatch message");
 }
 
+void testReport() {
+    std::vector<battle::BattleEvent> events;
+    auto add = [&](battle::EntityId id, battle::BattleEventData data) {
+        battle::BattleEvent event;
+        if (id) event.sourceId = id;
+        event.data = std::move(data);
+        events.push_back(std::move(event));
+    };
+    add(1, battle::CardPlayed{1, {}});
+    add(1, battle::DamageDealt{3, 15, 4, 7});
+    add(2, battle::DamageDealt{3, 4, 4, 0});
+    add(2, battle::BlockGained{2, 9});
+    add(3, battle::BlockGained{3, 30});
+    add(3, battle::DamageDealt{2, 11, 9, 2});
+    add(0, battle::HpLost{3, 5, battle::HpLossCause::Poison});
+    add(0, battle::HpLost{2, 3, battle::HpLossCause::Poison});
+    add(2, battle::HpHealed{2, 4});
+    const auto s = ui::summarizeCoop(events);
+    check(s.roles[0].damage == 7 && s.roles[1].damage == 0 && s.poison == 5, "damage breakdown");
+    check(s.roles[0].cards == 1 && s.roles[1].cards == 0 && s.roles[1].block == 9 &&
+          s.roles[1].lost == 5 && s.roles[1].healed == 4, "defense breakdown");
+}
+
+void verifyReport(const LanBattleSession& session) {
+    const auto stats = ui::summarizeCoop(session.getLog());
+    const auto& state = session.getState();
+    const auto& boss = state.enemies.front().unit;
+    check(stats.roles[0].damage + stats.roles[1].damage + stats.poison ==
+          static_cast<std::uint64_t>(boss.maxHp - boss.hp), "damage differs from boss HP");
+    for (int i = 0; i < 2; ++i) {
+        const auto& p = state.players[i].unit;
+        if (p.id == session.withdrawn()) continue;
+        check(stats.roles[i].lost + p.hp == stats.roles[i].healed + p.maxHp, "HP mismatch");
+    }
+}
+
 void match(Pair& pair, bool fight) {
     LanBattleSession host(pair.a), guest(pair.b);
     check(host.getLocalPlayerId() == 1 && guest.getLocalPlayerId() == 2, "seat mapping");
@@ -161,6 +197,8 @@ void match(Pair& pair, bool fight) {
         sync(next - (players[0].unit.hp == 0 || players[1].unit.hp == 0 ? 1 : 0));
     }
     check(host.isFinished() && guest.isFinished(), "missing result");
+    verifyReport(host);
+    verifyReport(guest);
     check(host.getState().outcome == (fight ? battle::BattleOutcome::Victory :
                                             battle::BattleOutcome::Defeat), "wrong result");
     check(pair.host.returnToLobby(), "return to lobby");
@@ -284,6 +322,8 @@ void testContinue(bool offline, bool takeOver, bool hostActs, bool ended) {
                              (offline || peer.getState().revision == rev + 1); });
     }
     check(leader.isFinished() && (offline || peer.isFinished()), "could not finish");
+    verifyReport(leader);
+    if (!offline) verifyReport(peer);
     if (!offline) {
         check(p.host.returnToLobby(), "return after idle");
         p.sync(Phase::Lobby);
@@ -314,6 +354,7 @@ void testWakeUp() {
 
 int main() {
     try {
+        testReport();
         testRoom();
         Pair pair;
         pair.start("ironclad", "silent");

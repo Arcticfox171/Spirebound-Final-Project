@@ -9,6 +9,16 @@ class CoopMatch;
 enum class CoopPrompt { None, Idle, Disconnected };
 enum class CoopChoice { Wait, Withdraw, TakeOver, Leave };
 
+struct CoopStats {
+    struct Role {
+        std::uint64_t damage = 0, block = 0, lost = 0, healed = 0, cards = 0;
+    };
+    std::array<Role, 2> roles{};
+    std::uint64_t poison = 0;
+};
+
+CoopStats summarizeCoop(const std::vector<battle::BattleEvent>& events);
+
 // Owned across scene changes. Only the host creates a battle engine.
 class CoopRoom {
     // Session holds a non-owning Battle pointer. Destroy the session first.
@@ -49,6 +59,8 @@ public:
     bool observing() const { return controller_ && controller_ != seat_; }
     bool takingOver() const { return controller_ == seat_ && !withdrawn_; }
     bool detached() const { return offline_; }
+    battle::EntityId seat() const { return seat_; }
+    battle::EntityId controller() const { return controller_; }
     battle::EntityId withdrawn() const { return withdrawn_; }
     bool canSwitch() const;
     void choose(CoopChoice choice);

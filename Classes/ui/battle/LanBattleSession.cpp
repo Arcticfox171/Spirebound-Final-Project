@@ -30,6 +30,31 @@ bool waiting(const battle::BattleState& state, Id seat) {
 Seat seatOf(Id id) { return id == 1 ? Seat::Host : Seat::Guest; }
 }  // namespace
 
+CoopStats summarizeCoop(const std::vector<battle::BattleEvent>& events) {
+    CoopStats stats;
+    auto role = [&](Id id) -> CoopStats::Role* {
+        return id == 1 || id == 2 ? &stats.roles[id - 1] : nullptr;
+    };
+    // The immutable event log covers the whole battle, including before a takeover.
+    for (const auto& event : events) {
+        if (const auto* hit = std::get_if<battle::DamageDealt>(&event.data)) {
+            if (auto* target = role(hit->targetId)) target->lost += hit->hpLost;
+            else if (auto* source = role(event.sourceId.value_or(0))) source->damage += hit->hpLost;
+        } else if (const auto* loss = std::get_if<battle::HpLost>(&event.data)) {
+            if (auto* target = role(loss->targetId)) target->lost += loss->amount;
+            else if (loss->cause == battle::HpLossCause::Poison) stats.poison += loss->amount;
+            else if (auto* source = role(event.sourceId.value_or(0))) source->damage += loss->amount;
+        } else if (const auto* block = std::get_if<battle::BlockGained>(&event.data)) {
+            if (auto* target = role(block->targetId)) target->block += block->amount;
+        } else if (const auto* heal = std::get_if<battle::HpHealed>(&event.data)) {
+            if (auto* target = role(heal->targetId)) target->healed += heal->amount;
+        } else if (const auto* play = std::get_if<battle::CardPlayed>(&event.data)) {
+            if (auto* source = role(play->playerId)) ++source->cards;
+        }
+    }
+    return stats;
+}
+
 // The original engine stays on the host. The socket seat and the actor it
 // currently controls are distinct; only the host authorizes a change.
 class CoopMatch final : public lan::Battle {

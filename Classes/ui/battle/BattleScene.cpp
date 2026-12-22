@@ -1114,6 +1114,60 @@ void BattleScene::updateCoopControls() {
     button("退出房间", CoopChoice::Leave, idle ? 770 : 640, 250, false);
 }
 
+namespace {
+void showCoopReport(cocos2d::Node* box, const LanBattleSession& session, bool victory) {
+    using namespace theme;
+    using std::to_string;
+    const auto& state = session.getState();
+    const auto stats = summarizeCoop(session.getLog());
+    const auto place = [box](cocos2d::Node* n, float x, float y) {
+        n->setPosition(x, y);
+        box->addChild(n);
+    };
+    const auto label = [&](const std::string& text, float x, float y, float size,
+                           const cocos2d::Color3B& color) {
+        place(createStyledLabel(text, size, color), x, y);
+    };
+    label(victory ? "合作胜利" : "合作落败", 0, 246, 40, victory ? kTextGold : kTextRed);
+    const auto total = stats.roles[0].damage + stats.roles[1].damage + stats.poison;
+    label("共 " + to_string(state.round) + " 回合     ·     团队伤害 " + to_string(total) +
+          "     ·     其中毒伤 " + to_string(stats.poison), 0, 198, 19, kTextSecondary);
+    for (int i = 0; i < 2; ++i) {
+        const auto& p = state.players[i];
+        const auto& s = stats.roles[i];
+        const float x = i ? 196 : -196;
+        const bool mine = session.seat() == p.unit.id;
+        const auto color = mine ? kTextGold : kTextBlue;
+        place(createBoxNode({368, 304}, kPanelFillSoft, mine ? kGoldBorder : kPanelBorder), x, 15);
+        if (auto* sprite = createFittedSprite(heroSpritePath(p.characterId), {78, 78}))
+            place(sprite, x - 119, 117);
+        const auto hero = session.findCharacterInfo(p.characterId);
+        const std::string seat = i ? "客机" : "房主";
+        label((hero ? hero->name : p.characterId) + "    " + seat + (mine ? "（你）" : ""),
+              x + 37, 133, 20, color);
+        const bool retired = session.withdrawn() == p.unit.id;
+        const std::string health = retired ? "已退场" : p.unit.hp <= 0 ? "已阵亡" :
+            "生命 " + to_string(p.unit.hp) + " / " + to_string(p.unit.maxHp);
+        label(health, x + 37, 98, 17, retired || p.unit.hp <= 0 ? kTextSecondary : kTextGreen);
+        auto row = [&](const char* name, std::uint64_t value, float y) {
+            label(name, x - 105, y, 18, kTextSecondary);
+            label(to_string(value), x + 110, y, 21, kTextPrimary);
+        };
+        row("直接伤害", s.damage, 52);
+        row("获得格挡", s.block, 13);
+        row("实际失血", s.lost, -26);
+        row("恢复生命", s.healed, -65);
+        row("出牌次数", s.cards, -104);
+    }
+    std::string note;
+    if (session.detached()) note = "客机离线    ·    ";
+    if (session.withdrawn()) note += session.withdrawn() == 1 ? "房主角色退场" : "客机角色退场";
+    else if (session.controller()) note += session.controller() == 1 ? "房主接管角色" : "客机接管角色";
+    else note += session.detached() ? "房主独自完成" : "双人合作";
+    label(note + "    ·    按角色统计，毒伤计入团队", 0, -170, 17, kTextSecondary);
+}
+}  // namespace
+
 void BattleScene::rebuildFinishOverlay() {
     overlay_layer_->removeAllChildren();
     if (!session_->isFinished()) {
@@ -1134,28 +1188,28 @@ void BattleScene::rebuildFinishOverlay() {
     dimmer->getEventDispatcher()->addEventListenerWithSceneGraphPriority(blocker, dimmer);
 
     const bool victory = (session_->getState().outcome == battle::BattleOutcome::Victory);
-    const cocos2d::Size box_size(460.0f, 224.0f);
+    const cocos2d::Size box_size = coop_ ? cocos2d::Size(820, 590) : cocos2d::Size(460, 224);
     auto* box = cocos2d::Node::create();
     box->setPosition(cocos2d::Vec2(cx, cy));
     box->addChild(theme::createBoxNode(
         box_size, theme::kPanelFill, victory ? theme::kGoldBorder : theme::kPanelBorder));
     overlay_layer_->addChild(box);
 
-    auto* title = theme::createStyledLabel(
-        victory ? "战 斗 胜 利 ！" : "战 斗 失 败", 38.0f,
-        victory ? theme::kTextGold : theme::kTextRed, true);
-    title->setPosition(cocos2d::Vec2(0.0f, 54.0f));
-    box->addChild(title);
-
     const bool detached = coop_ && coop_->detached();
-    auto* sub = theme::createStyledLabel(
-        detached ? (coop_->takingOver() ? "队友离线后，你接管了角色并完成战斗。" :
-                                         "队友离线后，你独自完成了战斗。") :
-        isCooperative() ? "本场合作战斗已结束，返回房间可再次挑战。" :
-            (victory ? "点击继续领取战后奖励或进入结算" : "点击继续查看本次冒险结算"),
-        17.0f, theme::kTextSecondary, true);
-    sub->setPosition(cocos2d::Vec2(0.0f, 6.0f));
-    box->addChild(sub);
+    if (coop_) {
+        showCoopReport(box, *coop_, victory);
+    } else {
+        auto* title = theme::createStyledLabel(
+            victory ? "战 斗 胜 利 ！" : "战 斗 失 败", 38.0f,
+            victory ? theme::kTextGold : theme::kTextRed, true);
+        title->setPosition(cocos2d::Vec2(0.0f, 54.0f));
+        box->addChild(title);
+        auto* sub = theme::createStyledLabel(
+            victory ? "点击继续领取战后奖励或进入结算" : "点击继续查看本次冒险结算",
+            17.0f, theme::kTextSecondary, true);
+        sub->setPosition(cocos2d::Vec2(0.0f, 6.0f));
+        box->addChild(sub);
+    }
 
     auto* continue_btn = theme::createActionButton(
         detached ? "返回联机大厅" : isCooperative() ? "返回房间" : "继 续 ▶", cocos2d::Size(204.0f, 50.0f),
@@ -1171,7 +1225,7 @@ void BattleScene::rebuildFinishOverlay() {
                 cocos2d::Director::getInstance()->replaceScene(MainMenuScene::createScene());
             }
         });
-    continue_btn->setPosition(cocos2d::Vec2(0.0f, -58.0f));
+    continue_btn->setPosition(cocos2d::Vec2(0.0f, coop_ ? -235.0f : -58.0f));
     box->addChild(continue_btn);
 }
 
