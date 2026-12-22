@@ -843,11 +843,13 @@ struct Resolution {
         endTurnStatus(player.unit);
       }
     }
-    if (state.phase == BattlePhase::Finished) {
-      return;
-    }
+    resumePlayerPhase();
+  }
+
+  void resumePlayerPhase() {
+    if (state.phase == BattlePhase::Finished) return;
     refreshIntents();
-    // 出牌也可能令最后一名尚未结束回合的玩家阵亡。
+    // 出牌或退场都可能使所有剩余玩家已经结束回合。
     if (std::all_of(state.players.begin(), state.players.end(),
                     [](const PlayerState &p) {
                       return p.unit.hp == 0 || p.turnEnded;
@@ -967,6 +969,20 @@ BattleResult BattleEngine::execute(const BattleCommand &command) {
   }
   return impl->resolve(
       [&command](Resolution &pending) { pending.execute(command); });
+}
+
+BattleResult BattleEngine::withdrawPlayer(EntityId playerId) {
+  const auto &state = impl->state;
+  if (state.phase != BattlePhase::PlayerTurn || state.players.size() != 2 ||
+      !isPlayer(state, playerId) || state.players[0].unit.hp <= 0 ||
+      state.players[1].unit.hp <= 0) {
+    return impl->failure({BattleError::InvalidPlayer, "无法让该角色退场。"});
+  }
+  return impl->resolve([playerId](Resolution &pending) {
+    // Zero HP is the engine's inactive slot. Withdrawal causes no damage or death triggers.
+    pending.state.players[playerId - 1].unit.hp = 0;
+    pending.resumePlayerPhase();
+  });
 }
 
 const BattleState &BattleEngine::getState() const noexcept {

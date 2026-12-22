@@ -62,7 +62,7 @@ struct Pair {
 
 void testRoom() {
     Pair pair;
-    lan::Session extra({"spirebound-v2", {"ironclad", "silent"}});
+    lan::Session extra({"spirebound-coop-3", {"ironclad", "silent"}});
     check(extra.join("127.0.0.1", pair.host.port()), "extra join");
     waitFor([&] { pair.host.poll(); extra.poll(); },
             [&] { return extra.state().phase == Phase::Offline; }, "full room");
@@ -177,11 +177,130 @@ void testDisconnect(bool hostLeaves) {
         ++interrupted;
     });
     (hostLeaves ? p.host : p.guest).leave();
-    waitFor([&] { remaining.poll(0); }, [&] { return interrupted; }, "disconnect detection");
+    waitFor([&] { remaining.poll(0); }, [&] {
+        return interrupted || remaining.prompt() == ui::CoopPrompt::Disconnected;
+    }, "disconnect detection");
+    if (!hostLeaves) {
+        check(!interrupted && remaining.detached(), "host lost engine");
+        remaining.choose(ui::CoopChoice::Leave);
+    }
     remaining.poll(0);
     check(interrupted == 1, "duplicate interruption");
-    check(hostLeaves ? p.guest.state().phase == Phase::Offline :
-                       p.host.state().phase == Phase::Waiting, "disconnect recovery");
+    check(p.guest.state().phase == Phase::Offline && p.host.state().phase == Phase::Offline,
+          "room still listening");
+}
+
+using ui::CoopChoice;
+using ui::CoopPrompt;
+
+void testContinue(bool offline, bool takeOver, bool hostActs, bool ended) {
+    Pair p;
+    p.start("ironclad", "silent");
+    LanBattleSession host(p.a), guest(p.b);
+    auto& leader = hostActs ? host : guest;
+    auto& peer = hostActs ? guest : host;
+    const auto me = leader.getLocalPlayerId();
+    const auto other = peer.getLocalPlayerId();
+    auto pump = [&] { host.poll(0); if (!offline || !host.detached()) guest.poll(0); };
+    auto confirm = [&](auto done) { waitFor(pump, done, "missing synchronized choice"); };
+    host.poll(65);
+    guest.poll(65);
+    check(!host.countdown() && host.prompt() == CoopPrompt::None &&
+          guest.prompt() == CoopPrompt::None, "thinking is not idle");
+    if (ended) {
+        check(leader.submitCommand({me, battle::EndTurn{}}).succeeded(), "end before timeout");
+        confirm([&] { return peer.getState().revision == 2 && leader.getState().revision == 2; });
+    }
+    const auto hand = peer.getState().players[other - 1].hand;
+    const auto last = leader.getLog().size();
+    if (offline) {
+        p.guest.leave();
+        confirm([&] { return host.prompt() == CoopPrompt::Disconnected; });
+        check(!leader.submitCommand({me, battle::EndTurn{}}).succeeded(), "input behind modal");
+    } else {
+        check(!p.host.act("takeover"), "unauthorized early takeover");
+        p.host.takeNotice();
+        host.poll(45);
+        guest.poll(45);
+        check(leader.countdown() == 15 && peer.countdown() == 15, "idle warning");
+        host.poll(15);
+        guest.poll(15);
+        check(leader.prompt() == CoopPrompt::Idle && peer.prompt() == CoopPrompt::None,
+              "wrong idle recipient");
+        leader.choose(CoopChoice::Wait);
+        check(leader.prompt() == CoopPrompt::None, "wait did not dismiss");
+        host.poll(60);
+        guest.poll(60);
+    }
+    leader.choose(takeOver ? CoopChoice::TakeOver : CoopChoice::Withdraw);
+    confirm([&] { return (takeOver ? leader.takingOver() : leader.withdrawn() == other) &&
+                         (offline || peer.observing()); });
+    check(leader.prompt() == CoopPrompt::None, "prompt not closed");
+    if (!offline) {
+        check(!peer.submitCommand({other, battle::EndTurn{}}).succeeded(), "observer played");
+        check(!p.host.act("takeover"), "double takeover");
+        p.host.takeNotice();
+    }
+    if (takeOver) {
+        check(leader.getLog().size() == last, "takeover replayed events");
+        if (!ended) {
+            check(leader.canSwitch(), "cannot switch");
+            leader.switchCharacter();
+            confirm([&] { return leader.getLocalPlayerId() == other; });
+            check(leader.getLog().size() == last, "switch replayed events");
+        }
+        check(leader.getLocalPlayerId() == other, "wrong actor");
+        const auto& got = leader.getState().players[other - 1].hand;
+        check(got.size() == hand.size() && got.front().id == hand.front().id, "lost hand");
+        const auto energy = leader.getState().players[other - 1].energy;
+        const auto card = got.front();
+        auto info = leader.findCardInfo(card.definitionId);
+        battle::PlayCard play{card.id};
+        if (info->type == battle::CardType::Attack) play.targetId = leader.getState().enemies[0].unit.id;
+        const auto rev = leader.getState().revision;
+        check(leader.submitCommand({other, play}).succeeded(), "play teammate card");
+        confirm([&] { return leader.getState().revision == rev + 1; });
+        check(leader.getState().players[other - 1].energy == energy - info->cost, "wrong energy");
+    } else {
+        const auto& state = leader.getState();
+        check(state.players[other - 1].unit.hp == 0 && state.round == (ended ? 2u : 1u),
+              "withdrawal blocked the round");
+        const auto& intent = state.enemies[0].intent;
+        check(!intent || intent->targetIds.empty() || intent->targetIds.front() == me,
+              "retired player targeted");
+    }
+    for (int i = 0; i < 55 && !leader.isFinished(); ++i) {
+        const auto actor = leader.getLocalPlayerId();
+        const auto rev = leader.getState().revision;
+        check(leader.submitCommand({actor, battle::EndTurn{}}).succeeded(), "stalled handoff");
+        confirm([&] { return leader.getState().revision == rev + 1 &&
+                             (offline || peer.getState().revision == rev + 1); });
+    }
+    check(leader.isFinished() && (offline || peer.isFinished()), "could not finish");
+    if (!offline) {
+        check(p.host.returnToLobby(), "return after idle");
+        p.sync(Phase::Lobby);
+        p.start("silent", "ironclad");
+        LanBattleSession nextHost(p.a), nextGuest(p.b);
+        for (auto* session : {&nextHost, &nextGuest}) {
+            check(!session->takingOver() && !session->observing() && !session->withdrawn() &&
+                  session->getState().revision == 1, "rematch retained control override");
+        }
+    }
+}
+
+void testWakeUp() {
+    Pair p;
+    p.start("ironclad", "silent");
+    LanBattleSession host(p.a), guest(p.b);
+    check(host.submitCommand({1, battle::EndTurn{}}).succeeded(), "end turn");
+    host.poll(60);
+    check(host.prompt() == CoopPrompt::Idle, "missing idle modal");
+    check(guest.submitCommand({2, battle::EndTurn{}}).succeeded(), "resume");
+    waitFor([&] { host.poll(0); guest.poll(0); }, [&] { return host.getState().round == 2; },
+            "late action");
+    host.choose(CoopChoice::TakeOver);
+    check(host.prompt() == CoopPrompt::None && !host.takingOver(), "stale choice accepted");
 }
 
 }  // namespace
@@ -196,6 +315,11 @@ int main() {
         match(pair, false);
         testDisconnect(false);
         testDisconnect(true);
+        testWakeUp();
+        for (bool takeOver : {false, true}) {
+            for (bool ended : {false, true}) testContinue(true, takeOver, true, ended);
+            for (bool hostActs : {false, true}) testContinue(false, takeOver, hostActs, true);
+        }
         std::cout << "PASS LAN room, V2 victory, defeat, rematch, privacy and disconnects\n";
     } catch (const std::exception& e) {
         std::cerr << "FAIL " << e.what() << '\n';

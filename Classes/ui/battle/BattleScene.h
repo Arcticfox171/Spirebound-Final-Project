@@ -19,6 +19,8 @@
 
 namespace ui {
 
+class LanBattleSession;
+
 // Shared battle UI scene modeled after Slay the Spire Act 1 (Exordium).
 // Supports 1-2 players, live-updating enemy intents, fanned Spire cards,
 // ordered BattleEvent log, invalid operation feedback, and combat animations.
@@ -52,6 +54,7 @@ private:
     void rebuildBattleLog();
     void rebuildPileOverlay();
     void rebuildFinishOverlay();
+    void updateCoopControls();
     void openPileModal(PileModal modal);
 
     void presentNextStep();
@@ -77,6 +80,9 @@ private:
     std::string formatEventLine(const battle::BattleEvent& event) const;
 
     std::shared_ptr<IBattleSession> session_;
+    LanBattleSession* coop_ = nullptr; // non-owning, backed by session_
+    cocos2d::Node* coop_controls_ = nullptr;
+    std::string coop_controls_state_;
     FinishedCallback on_finished_;
     battle::BattleState display_;
     std::deque<BattleStep> pending_steps_;

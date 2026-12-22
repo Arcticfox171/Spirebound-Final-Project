@@ -507,6 +507,13 @@ public:
         return engine_ != nullptr && engine_->isFinished();
     }
 
+    const battle::BattleState& state() const { return engine_->getState(); }
+
+    std::string withdraw(Seat seat) {
+        const auto result = engine_->withdrawPlayer(seatToEntityId(seat));
+        return result.status.succeeded() ? std::string{} : battleErrorCode(result.status.error);
+    }
+
     std::uint64_t actionEpoch() const override {
         if (!engine_) return 0;
         const auto& st = engine_->getState();
