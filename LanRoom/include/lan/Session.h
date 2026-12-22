@@ -24,6 +24,7 @@ struct Snapshot {
     std::uint64_t revision = 0;
     std::array<Player, 2> players;  // Host first. Waiting means seat 2 is vacant.
     std::string battleView;         // Only the current seat's view.
+    int countdown = -1;             // Host warning in seconds, scoped to this revision.
 };
 
 struct Config {
@@ -67,6 +68,7 @@ public:
     bool startBattle();
     bool returnToLobby();
     bool act(const std::string& command);
+    bool setCountdown(int seconds); // Host only, does not republish battle events.
 
     const Snapshot& state() const;
     std::uint16_t port() const;

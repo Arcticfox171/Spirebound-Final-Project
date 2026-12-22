@@ -123,6 +123,7 @@ struct Session::Impl {
                 state.players[1] = Player{};
                 state.players[0].ready = false;
                 state.phase = Phase::Waiting;
+                state.countdown = -1;
                 state.battleView.clear();
                 activeEpoch = 0;
                 epochStartRevision = 0;
@@ -146,6 +147,7 @@ struct Session::Impl {
     }
 
     bool publish() {
+        state.countdown = -1;
         std::string guestView;
         bool invalidView = false;
         if (inBattle(state.phase)) {
@@ -284,6 +286,15 @@ struct Session::Impl {
                 peer.flush();
                 disconnect("version_mismatch");
             }
+        } else if (joined && line.compare(0, 6, "CLOCK ") == 0) {
+            std::istringstream input(line.substr(6));
+            std::uint64_t revision;
+            int seconds;
+            if (!(input >> revision >> seconds) || !input.eof() || seconds < 0 || seconds > 60) {
+                disconnect("bad_snapshot");
+            } else if (state.phase == Phase::Playing && revision == state.revision) {
+                state.countdown = seconds;
+            }
         } else if (line.compare(0, 4, "ERR ") == 0 && isValidId(line.substr(4))) {
             if (joined) notice = line.substr(4);
             else disconnect(line.substr(4));
@@ -418,6 +429,16 @@ bool Session::returnToLobby() {
 bool Session::act(const std::string& command) {
     if (!isValidPayload(command)) return impl_->fail("bad_action");
     return impl_->submit("ACT " + std::to_string(state().revision) + " " + command);
+}
+
+bool Session::setCountdown(int seconds) {
+    if (!isHost() || state().phase != Phase::Playing || seconds < 0 || seconds > 60)
+        return false;
+    if (seconds == state().countdown) return true;
+    if (!impl_->sendLine("CLOCK " + std::to_string(state().revision) + " " +
+                         std::to_string(seconds))) return false;
+    impl_->state.countdown = seconds;
+    return true;
 }
 
 const Snapshot& Session::state() const { return impl_->state; }

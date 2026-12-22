@@ -62,7 +62,7 @@ struct Pair {
 
 void testRoom() {
     Pair pair;
-    lan::Session extra({"spirebound-coop-3", {"ironclad", "silent"}});
+    lan::Session extra({"spirebound-coop-4", {"ironclad", "silent"}});
     check(extra.join("127.0.0.1", pair.host.port()), "extra join");
     waitFor([&] { pair.host.poll(); extra.poll(); },
             [&] { return extra.state().phase == Phase::Offline; }, "full room");
@@ -220,17 +220,24 @@ void testContinue(bool offline, bool takeOver, bool hostActs, bool ended) {
     } else {
         check(!p.host.act("takeover"), "unauthorized early takeover");
         p.host.takeNotice();
+        guest.poll(90);
+        check(guest.prompt() == CoopPrompt::None && !guest.countdown(), "guest advanced clock");
+        check(!p.guest.setCountdown(0), "guest set host timer");
         host.poll(45);
-        guest.poll(45);
+        confirm([&] { return guest.countdown() == 15; });
         check(leader.countdown() == 15 && peer.countdown() == 15, "idle warning");
         host.poll(15);
-        guest.poll(15);
+        confirm([&] { return p.guest.state().countdown == 0; });
         check(leader.prompt() == CoopPrompt::Idle && peer.prompt() == CoopPrompt::None,
               "wrong idle recipient");
         leader.choose(CoopChoice::Wait);
+        confirm([&] { return p.host.state().countdown == -1 && p.guest.state().countdown == -1; });
+        check(host.getLog().size() == last && guest.getLog().size() == last, "wait replayed log");
         check(leader.prompt() == CoopPrompt::None, "wait did not dismiss");
-        host.poll(60);
-        guest.poll(60);
+        host.poll(45);
+        confirm([&] { return guest.countdown() == 15; });
+        host.poll(15);
+        confirm([&] { return p.guest.state().countdown == 0; });
     }
     leader.choose(takeOver ? CoopChoice::TakeOver : CoopChoice::Withdraw);
     confirm([&] { return (takeOver ? leader.takingOver() : leader.withdrawn() == other) &&

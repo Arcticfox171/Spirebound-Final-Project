@@ -67,7 +67,6 @@ private:
     battle::EntityId player_id_;
     battle::EntityId controller_ = 0;
     battle::EntityId withdrawn_ = 0;
-    float idle_ = 0;
     bool offline_ = false;
     bool deciding_ = false;
     bool closed_ = false;

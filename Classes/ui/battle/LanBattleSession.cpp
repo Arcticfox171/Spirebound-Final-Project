@@ -3,13 +3,15 @@
 #include "content/ContentRegistration.h"
 #include "lan/BattleEngineAdapter.h"
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace ui {
 namespace {
 
 lan::Config roomConfig(const content::GameplayData& data) {
-    lan::Config config{"spirebound-coop-3", {}};
+    lan::Config config{"spirebound-coop-4", {}};
     for (const auto& hero : data.characters()) config.characters.push_back(hero.id);
     return config;
 }
@@ -60,9 +62,13 @@ public:
     std::string act(Seat actor, const std::string& command) override {
         const auto id = lan::BattleEngineAdapter::seatToEntityId(actor);
         if (controller_ && controller_ != id) return "observing";
-        if (command == "withdraw" || command == "takeover") {
+        if (command == "withdraw" || command == "takeover" || command == "wait") {
             if (controller_ || idle < idleLimit || !waiting(battle_.state(), id))
                 return "stale_action";
+            if (command == "wait") {
+                idle = 0;
+                return {};
+            }
             return continueAs(id, command == "withdraw");
         }
         const Id player = controller_ ? active_ : id;
@@ -99,9 +105,15 @@ public:
         return {};
     }
 
-    float idle = 0;
+    void tick(lan::Session& net, float dt) {
+        if (controller_ || dt <= 0 || !(waiting(battle_.state(), 1) || waiting(battle_.state(), 2)))
+            return;
+        idle = std::min(idleLimit, idle + dt);
+        if (idle >= idleLimit - 15) net.setCountdown(static_cast<int>(std::ceil(idleLimit - idle)));
+    }
 
 private:
+    float idle = 0;
     lan::BattleEngineAdapter battle_;
     Id controller_ = 0;
     Id active_ = 0;
@@ -187,7 +199,7 @@ bool LanBattleSession::applyView(const std::string& payload) {
         view.players.size() != 2 || view.enemies.empty() ||
         view.players[0].unit.id != 1 || view.players[1].unit.id != 2 ||
         (view.battleRevision != state_.revision + 1 &&
-         !(view.battleRevision == state_.revision && mode == "both" && state_.revision))) {
+         !(view.battleRevision == state_.revision && state_.revision && mode != "solo"))) {
         return false;
     }
 
@@ -199,11 +211,12 @@ bool LanBattleSession::applyView(const std::string& payload) {
         if (event.revision != view.battleRevision || event.sequence != ++sequence) return false;
     }
     if (sequence != view.latestEventSequence) return false;
+    // A confirmed wait resets the room clock without replaying the same hand.
+    if (view.battleRevision == state_.revision && mode == "pair") return !controller_;
 
     controller_ = owner;
     withdrawn_ = mode == "solo" ? 3 - owner : 0;
     player_id_ = view.viewerPlayerId;
-    idle_ = 0;
     state_ = lan::toBattleState(view);
     log_.insert(log_.end(), events.begin(), events.end());
     if (update_listener_) update_listener_(state_, events);
@@ -247,12 +260,13 @@ bool LanBattleSession::waitingForPeer() const {
 CoopPrompt LanBattleSession::prompt() const {
     if (closed_ || isFinished()) return CoopPrompt::None;
     if (deciding_) return CoopPrompt::Disconnected;
-    return waitingForPeer() && idle_ >= idleLimit ? CoopPrompt::Idle : CoopPrompt::None;
+    return waitingForPeer() && room_->network.state().countdown == 0
+        ? CoopPrompt::Idle : CoopPrompt::None;
 }
 
 int LanBattleSession::countdown() const {
-    if (closed_ || offline_ || controller_ || idle_ < 45 || idle_ >= idleLimit) return 0;
-    return static_cast<int>(idleLimit) - static_cast<int>(idle_);
+    if (closed_ || offline_ || controller_) return 0;
+    return std::max(0, room_->network.state().countdown);
 }
 
 bool LanBattleSession::canWithdraw() const {
@@ -272,7 +286,7 @@ void LanBattleSession::choose(CoopChoice choice) {
     if (reason == CoopPrompt::None) return;
     switch (choice) {
         case CoopChoice::Wait:
-            if (reason == CoopPrompt::Idle) idle_ = 0;
+            if (reason == CoopPrompt::Idle) send("wait");
             break;
         case CoopChoice::Leave:
             interrupt("已退出合作战斗。");
@@ -320,14 +334,8 @@ void LanBattleSession::poll(float dt) {
         interrupt(lostHost ? "房主已离线，本场合作战斗已中止。" : roomMessage("bad_snapshot"));
         return;
     }
-    // Only count a pending turn. A valid action changes the revision and resets
-    // the timer; heartbeat packets, mouse movement and rejected actions do not.
-    if (!controller_ && (waiting(state_, 1) || waiting(state_, 2))) {
-        if (room_revision_ == before && dt > 0) idle_ += dt;
-    } else {
-        idle_ = 0;
-    }
-    if (seat_ == 1) room_->engine_->idle = idle_;
+    if (seat_ == 1 && room_revision_ == before && !isFinished())
+        room_->engine_->tick(net, dt);
     if (!code.empty()) reject(code);
 }
 
