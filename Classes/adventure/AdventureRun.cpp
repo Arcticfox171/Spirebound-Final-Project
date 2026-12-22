@@ -7,6 +7,17 @@
 namespace adventure {
 namespace {
 constexpr int kFirstEventId = 7;
+
+// std::shuffle and uniform_int_distribution need not agree across standard
+// libraries. Use a specified bounded draw only for shared-seed adventures.
+std::size_t pickIndex(std::mt19937& rng, std::size_t n, bool portable) {
+    if (!portable) return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng);
+    const std::uint64_t range = std::uint64_t{1} << 32;
+    const auto limit = range - range % n;
+    auto value = rng();
+    while (value >= limit) value = rng();
+    return value % n;
+}
 }  // namespace
 
 AdventureRun::AdventureRun(std::shared_ptr<const content::GameplayData> data)
@@ -49,7 +60,8 @@ void AdventureRun::buildChapterMap() {
     };
 }
 
-bool AdventureRun::startNewRun(const std::string& character_id, std::uint32_t base_seed) {
+bool AdventureRun::startNewRun(const std::string& character_id, std::uint32_t base_seed,
+                               bool portable_rolls) {
     if (!data_) {
         return false;
     }
@@ -73,6 +85,7 @@ bool AdventureRun::startNewRun(const std::string& character_id, std::uint32_t ba
     current_node_id_ = -1;
     cleared_nodes_.clear();
     base_seed_ = base_seed;
+    portable_rolls_ = portable_rolls;
     finished_ = false;
     victory_ = false;
     return true;
@@ -172,8 +185,7 @@ std::optional<EventOffer> AdventureRun::eventOffer(int node_id) const {
     const auto pool = altar ? data_->availableRelics(relics_)
                             : data_->rewardCards(character_id_, content::CardRarity::Rare);
     if (!pool.empty()) {
-        std::uniform_int_distribution<std::size_t> pick(0, pool.size() - 1);
-        offer.rewardId = pool[pick(rng)];
+        offer.rewardId = pool[pickIndex(rng, pool.size(), portable_rolls_)];
     }
     return offer;
 }
@@ -268,7 +280,12 @@ RewardOffer AdventureRun::generateRewardOffer(int node_id) const {
 
     auto pool = data_->rewardCards(character_id_);
     std::mt19937 rng(base_seed_ + static_cast<std::uint32_t>(node_id + 11) * 131u);
-    std::shuffle(pool.begin(), pool.end(), rng);
+    if (portable_rolls_) {
+        for (auto n = pool.size(); n > 1; --n)
+            std::swap(pool[n - 1], pool[pickIndex(rng, n, true)]);
+    } else {
+        std::shuffle(pool.begin(), pool.end(), rng);
+    }
 
     constexpr std::size_t kRewardCardCount = 3;
     if (pool.size() > kRewardCardCount) {
@@ -279,8 +296,7 @@ RewardOffer AdventureRun::generateRewardOffer(int node_id) const {
     if (node->kind == NodeKind::EliteBattle) {
         const auto available_relics = data_->availableRelics(relics_);
         if (!available_relics.empty()) {
-            std::uniform_int_distribution<std::size_t> dist(0, available_relics.size() - 1);
-            offer.relicReward = available_relics[dist(rng)];
+            offer.relicReward = available_relics[pickIndex(rng, available_relics.size(), portable_rolls_)];
         }
     }
     return offer;

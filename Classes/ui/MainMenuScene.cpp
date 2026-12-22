@@ -3,6 +3,7 @@
 #include "battle/BattleEngine.h"
 #include "content/GameplayData.h"
 #include "ui/CharacterSelectScene.h"
+#include "ui/LanLobbyScene.h"
 #include "ui/MultiplayerEntry.h"
 #include "ui/UiTheme.h"
 
@@ -26,7 +27,9 @@ cocos2d::Node* createStsMenuOption(const std::string& label_text,
                                      cocos2d::Color4F(0.76f, 0.62f, 0.30f, 0.55f));
     row->addChild(bar);
 
-    auto* arrow = theme::createStyledLabel("▸", 24.0f, theme::kTextGold, true);
+    // Draw the marker directly: the bundled Chinese font lacks the arrow glyph.
+    auto* arrow = cocos2d::DrawNode::create();
+    arrow->drawTriangle({-5, -7}, {-5, 7}, {6, 0}, theme::kGoldBorder);
     arrow->setPosition(cocos2d::Vec2(-142.0f, 0.0f));
     row->addChild(arrow);
 
@@ -110,16 +113,20 @@ bool MainMenuScene::init() {
     coop_btn->setPosition(cocos2d::Vec2(menu_x, origin.y + 236.0f));
     addChild(coop_btn, 3);
 
+    auto* race_btn = createStsMenuOption("同种竞逐", theme::kTextGreen, openRaceLobby);
+    race_btn->setPosition(cocos2d::Vec2(menu_x, origin.y + 166.0f));
+    addChild(race_btn, 3);
+
     auto* exit_btn = createStsMenuOption("退出游戏", theme::kTextRed, []() {
         cocos2d::Director::getInstance()->end();
     });
-    exit_btn->setPosition(cocos2d::Vec2(menu_x, origin.y + 166.0f));
+    exit_btn->setPosition(cocos2d::Vec2(menu_x, origin.y + 96.0f));
     addChild(exit_btn, 3);
 
     status_label_ = theme::createStyledLabel(
         "点击「开始游戏」选择角色，挑战第一章灰烬尖塔", 16.5f, theme::kTextSecondary, true);
     status_label_->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
-    status_label_->setPosition(cocos2d::Vec2(origin.x + 88.0f, origin.y + 72.0f));
+    status_label_->setPosition(cocos2d::Vec2(origin.x + 88.0f, origin.y + 36.0f));
     addChild(status_label_, 3);
 
     return true;

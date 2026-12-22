@@ -27,7 +27,7 @@ public:
     using FinishedCallback = std::function<void(const battle::BattleState&)>;
 
     static cocos2d::Scene* createScene(std::shared_ptr<IBattleSession> session,
-                                       FinishedCallback on_finished);
+                                       FinishedCallback on_finished, bool racing = false);
 
     bool initWithSession(std::shared_ptr<IBattleSession> session,
                          FinishedCallback on_finished);
@@ -87,6 +87,7 @@ private:
     std::optional<battle::EntityId> selected_enemy_id_ = std::nullopt;
     bool log_visible_ = true;
     bool finish_callback_invoked_ = false;
+    bool racing_ = false;
     PileModal active_pile_modal_ = PileModal::None;
 
     std::unordered_map<battle::EntityId, cocos2d::Vec2> unit_positions_;

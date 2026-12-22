@@ -23,7 +23,8 @@ public:
 
     explicit AdventureRun(std::shared_ptr<const content::GameplayData> data);
 
-    bool startNewRun(const std::string& character_id, std::uint32_t base_seed);
+    bool startNewRun(const std::string& character_id, std::uint32_t base_seed,
+                     bool portable_rolls = false);
     bool restartRun(std::uint32_t new_seed);
 
     [[nodiscard]] const std::shared_ptr<const content::GameplayData>& data() const noexcept {
@@ -95,6 +96,7 @@ private:
     int current_node_id_ = -1;  // -1 indicates chapter entrance (before Layer 0).
     std::set<int> cleared_nodes_;
     std::uint32_t base_seed_ = 1001;
+    bool portable_rolls_ = false;
     bool finished_ = false;
     bool victory_ = false;
 };

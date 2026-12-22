@@ -1,4 +1,5 @@
 #include "ui/MapScene.h"
+#include "race/SeedRace.h"
 
 #include "ui/UiTheme.h"
 
@@ -115,7 +116,8 @@ void MapScene::finishChoice(bool success, const std::string& notice) {
         tip_label_->setString("当前无法执行这个选择，请重新查看节点。");
         return;
     }
-    cocos2d::Director::getInstance()->replaceScene(createScene(run_, notice));
+    if (race_) race_->visit(run_->currentNodeId(), run_->currentHp());
+    cocos2d::Director::getInstance()->replaceScene(createScene(run_, notice, race_));
 }
 
 void MapScene::showLift(int node_id) {

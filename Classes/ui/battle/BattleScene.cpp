@@ -204,8 +204,9 @@ void drawTargetReticle(cocos2d::DrawNode* draw, float hw, float hh, const cocos2
 }  // namespace
 
 cocos2d::Scene* BattleScene::createScene(std::shared_ptr<IBattleSession> session,
-                                         FinishedCallback on_finished) {
+                                         FinishedCallback on_finished, bool racing) {
     auto* scene = new (std::nothrow) BattleScene();
+    if (scene) scene->racing_ = racing;
     if (scene != nullptr && scene->initWithSession(std::move(session), std::move(on_finished))) {
         scene->autorelease();
         return scene;
@@ -401,7 +402,7 @@ void BattleScene::rebuildTopHud() {
     hud_layer_->addChild(bg);
 
     const auto* local_player = localPlayer();
-    const std::string mode_tag = isCooperative() ? "联机" : "单机";
+    const std::string mode_tag = racing_ ? "冒险" : isCooperative() ? "联机" : "单机";
     auto* round_lbl = theme::createStyledLabel(
         "[" + mode_tag + "]  第 " + std::to_string(state.round) + " 回合 · " +
             phaseText(state.phase, local_player),
@@ -447,7 +448,7 @@ void BattleScene::rebuildTopHud() {
                     if (pending_steps_.empty()) showFeedback("遗物效果 — " + rdesc, false);
                 });
             hud_layer_->addChild(rnode);
-            rx += 136.0f;
+            rx += racing_ ? 106.0f : 136.0f;
         }
     }
 
@@ -462,7 +463,7 @@ void BattleScene::rebuildTopHud() {
     hud_layer_->addChild(log_btn);
 
     auto* quit_btn = theme::createActionButton(
-        "主菜单", cocos2d::Size(94.0f, 34.0f), theme::kPanelFillSoft, theme::kPanelBorder,
+        racing_ ? "退出冒险" : "主菜单", cocos2d::Size(94.0f, 34.0f), theme::kPanelFillSoft, theme::kPanelBorder,
         theme::kTextSecondary, 14.0f, []() {
             cocos2d::Director::getInstance()->replaceScene(MainMenuScene::createScene());
         });

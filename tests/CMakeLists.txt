@@ -47,8 +47,16 @@ add_executable(lan_battle_tests
 find_package(Threads REQUIRED)
 target_link_libraries(lan_battle_tests PRIVATE lan_room Threads::Threads)
 
-foreach(test_target IN ITEMS battle_engine_v2_tests battle_presentation_tests adventure_tests lan_battle_tests)
+add_executable(seed_race_tests seed_race_tests.cpp
+    ../Classes/adventure/AdventureRun.cpp
+    ../Classes/race/SeedRace.cpp
+    ../Classes/ui/battle/ContentBattleSession.cpp
+    ../Classes/ui/battle/LocalBattleSession.cpp
+)
+target_link_libraries(seed_race_tests PRIVATE lan_room Threads::Threads)
+
+foreach(test_target IN ITEMS battle_engine_v2_tests battle_presentation_tests adventure_tests lan_battle_tests seed_race_tests)
     target_link_libraries(${test_target} PRIVATE battle_test_core)
     add_test(NAME ${test_target} COMMAND ${test_target})
 endforeach()
-set_tests_properties(lan_battle_tests PROPERTIES TIMEOUT 45)
+set_tests_properties(lan_battle_tests seed_race_tests PROPERTIES TIMEOUT 45)

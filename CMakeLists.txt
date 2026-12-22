@@ -74,10 +74,14 @@ list(APPEND GAME_SOURCE
 add_subdirectory(LanRoom)
 list(APPEND GAME_HEADER
     Classes/ui/LanLobbyScene.h
+    Classes/race/SeedRace.h
+    Classes/ui/RaceView.h
     Classes/ui/battle/LanBattleSession.h
 )
 list(APPEND GAME_SOURCE
     Classes/ui/LanLobbyScene.cpp
+    Classes/race/SeedRace.cpp
+    Classes/ui/RaceView.cpp
     Classes/ui/battle/LanBattleSession.cpp
 )
 

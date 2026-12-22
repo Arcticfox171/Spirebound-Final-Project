@@ -1,10 +1,13 @@
 #include "ui/LanLobbyScene.h"
 
+#include "race/SeedRace.h"
 #include "ui/MainMenuScene.h"
+#include "ui/MapScene.h"
 #include "ui/UiTheme.h"
 #include "ui/battle/BattleScene.h"
 #include "ui/battle/LanBattleSession.h"
 
+#include <type_traits>
 #include <utility>
 
 namespace ui {
@@ -14,9 +17,11 @@ using namespace theme;
 using lan::Phase;
 using Key = cocos2d::EventKeyboard::KeyCode;
 
+template<class Room>
 class LanLobbyScene final : public cocos2d::Scene {
+    static constexpr bool racing = std::is_same_v<Room, race::Room>;
 public:
-    static void open(std::shared_ptr<CoopRoom> room, std::string notice = {}) {
+    static void open(std::shared_ptr<Room> room, std::string notice = {}) {
         auto* scene = new LanLobbyScene();
         if (!scene->init()) {
             delete scene;
@@ -34,20 +39,19 @@ public:
         net.poll();
         const auto& state = net.state();
         if (state.phase == Phase::Playing) {
-            auto session = std::make_shared<LanBattleSession>(
-                room_, [room = room_](std::string reason) { open(room, std::move(reason)); });
-            if (session->getState().players.empty()) {
-                net.leave();
-                open(room_, roomMessage("bad_snapshot"));
-                return;
-            }
             unscheduleUpdate();
-            auto* battle = BattleScene::createScene(session, [room = room_](const auto&) {
-                if (room->network.isHost() && room->network.state().phase == Phase::Finished)
-                    room->network.returnToLobby();
-                open(room);
-            });
-            cocos2d::Director::getInstance()->replaceScene(battle);
+            if constexpr (racing) {
+                auto run = room_->begin();
+                if (!run) {
+                    net.leave();
+                    open(std::make_shared<Room>(), "竞逐初始化失败，请重新加入。");
+                    return;
+                }
+                cocos2d::Director::getInstance()->replaceScene(
+                    MapScene::createScene(run, "同种竞逐  ·  自由选路，按积分决胜", room_));
+            } else {
+                startCoop();
+            }
             return;
         }
         if (state.phase != phase_ || state.revision != revision_) {
@@ -55,10 +59,27 @@ public:
             redraw();
         }
         const auto code = net.takeNotice();
-        if (!code.empty()) notice_->setString(roomMessage(code));
+        if (!code.empty()) notice_->setString(code == "same_hero_required"
+            ? "同种竞逐需要双方使用相同角色。" : roomMessage(code));
     }
 
 private:
+    void startCoop() {
+        auto session = std::make_shared<LanBattleSession>(
+            room_, [room = room_](std::string reason) { open(room, std::move(reason)); });
+        if (session->getState().players.empty()) {
+            room_->network.leave();
+            open(room_, roomMessage("bad_snapshot"));
+            return;
+        }
+        auto* battle = BattleScene::createScene(session, [room = room_](const auto&) {
+            if (room->network.isHost() && room->network.state().phase == Phase::Finished)
+                room->network.returnToLobby();
+            open(room);
+        });
+        cocos2d::Director::getInstance()->replaceScene(battle);
+    }
+
     void build() {
         auto* director = cocos2d::Director::getInstance();
         const auto origin = director->getVisibleOrigin();
@@ -121,25 +142,33 @@ private:
             notice_->setString("请直接用键盘输入房主的 IPv4 地址。");
             return;
         }
-        room_->network.join(ip_, CoopRoom::port);
+        room_->network.join(ip_, Room::port);
     }
 
     void showEntry() {
-        text("与队友连接同一局域网，选择一人创建房间", 640, 568, 21);
+        text(racing ? "同角色、同种子，各自闯塔  ·  双方结束后比分，掉线转为单人冒险"
+                    : "与队友连接同一局域网，选择一人创建房间", 640, 568, 21);
         for (float x : {396.f, 884.f})
             place(createBoxNode({456, 326}, kPanelFill, kPanelBorder), x, 356);
         text("我是房主", 396, 462, 27, kTextGold);
-        text("将房间中显示的本机 IP 发给队友", 396, 378, 19);
-        text("使用 TCP 端口 " + std::to_string(CoopRoom::port), 396, 338, 17, kTextSecondary);
+        text(racing ? "将房间中显示的本机 IP 发给对手" :
+                      "将房间中显示的本机 IP 发给队友", 396, 378, 19);
+        text("使用 TCP 端口 " + std::to_string(Room::port), 396, 338, 17, kTextSecondary);
         button("创建房间", 396, 256, kBronzeFill, [this] { room_->host(); });
-        text("加入队友", 884, 462, 27, kTextBlue);
+        text(racing ? "加入竞逐" : "加入队友", 884, 462, 27, kTextBlue);
         place(createBoxNode({364, 54}, kPanelFillSoft, kGoldBorder), 884, 388);
         address_ = createStyledLabel("", 22, kTextGold);
         place(address_, 884, 388);
         updateAddress();
         text("直接输入数字和点，退格修改，回车加入", 884, 326, 16, kTextSecondary);
         button("加入房间", 884, 256, kSteelBlueFill, [this] { join(); });
-        button("返回主菜单", 640, 116, kPanelFill, [] {
+        if (racing) {
+            text("普通 40  ·  精英 60  ·  营地或事件 30  ·  首领 500  ·  捷径通关额外 190",
+                 640, 166, 17, kTextGold);
+            text("无伤 +12  ·  速胜 +8（普通 3 / 精英 5 / 首领 8 回合内）  ·  通关血量占比最高 80",
+                 640, 138, 16, kTextSecondary);
+        }
+        button("返回主菜单", 640, racing ? 88 : 116, kPanelFill, [] {
             cocos2d::Director::getInstance()->replaceScene(MainMenuScene::createScene());
         });
     }
@@ -154,10 +183,11 @@ private:
                 if (!ips.empty()) ips += "   /   ";
                 ips += ip;
             }
-            text(ips.empty() ? "请将本机局域网 IPv4 地址发给队友" : "本机 IP    " + ips,
+            text(ips.empty() ? "请将本机局域网 IPv4 地址发给另一位玩家" : "本机 IP    " + ips,
                  640, 568, 20, kTextBlue);
         } else {
-            text("已加入房间   ·   与房主共同挑战守护者", 640, 568, 20, kTextBlue);
+            text(racing ? "已加入竞逐  ·  双方选择相同角色后准备" :
+                          "已加入房间   ·   与房主共同挑战守护者", 640, 568, 20, kTextBlue);
         }
 
         for (int i = 0; i < 2; ++i) {
@@ -165,7 +195,7 @@ private:
             const bool waiting = i == 1 && phase_ == Phase::Waiting;
             const float x = i == 0 ? 396 : 884;
             place(createBoxNode({456, 218}, kPanelFill, i == me ? kGoldBorder : kPanelBorder), x, 415);
-            std::string seat = i == 0 ? "P1   房主" : "P2   队友";
+            std::string seat = i == 0 ? "P1   房主" : (racing ? "P2   挑战者" : "P2   队友");
             text(seat + (i == me ? "（你）" : ""), x, 486, 22, kTextGold);
             const auto* hero = room_->data->findCharacter(player.character);
             if (hero) {
@@ -175,7 +205,8 @@ private:
                 text(player.ready ? "已准备" : "未准备", x + 55, 371, 19,
                      player.ready ? kTextGreen : kTextSecondary);
             } else {
-                text(waiting ? "等待队友加入" : "请选择角色", x, 398, 22, kTextSecondary);
+                text(waiting ? (racing ? "等待对手加入" : "等待队友加入") : "请选择角色",
+                     x, 398, 22, kTextSecondary);
             }
         }
         const auto& players = state.players;
@@ -190,14 +221,18 @@ private:
 
         button("离开房间", 290, 126, kPanelFill, [this] { room_->network.leave(); });
         if (phase_ == Phase::Waiting) {
-            text("队友加入后即可准备", 730, 126, 20, kTextSecondary);
+            text(racing ? "对手加入后即可准备" : "队友加入后即可准备", 730, 126, 20, kTextSecondary);
         } else {
             button(players[me].ready ? "取消准备" : "准备", 640, 126, kEmeraldFill,
                    [this, ready = players[me].ready] { room_->network.setReady(!ready); });
-            if (net.isHost() && players[0].ready && players[1].ready)
-                button("开始战斗", 990, 126, kCrimsonFill, [this] { room_->network.startBattle(); });
+            if (racing && (players[0].character.empty() || players[0].character != players[1].character))
+                text("请选择相同角色", 990, 126, 18, kTextGold);
+            else if (net.isHost() && players[0].ready && players[1].ready)
+                button(racing ? "开始竞逐" : "开始战斗", 990, 126, kCrimsonFill,
+                       [this] { room_->network.startBattle(); });
             else
-                text(net.isHost() ? "双方准备后可开战" : "由房主开始战斗", 990, 126, 18, kTextSecondary);
+                text(racing ? "由房主开始竞逐" : net.isHost() ? "双方准备后可开战" : "由房主开始战斗",
+                     990, 126, 18, kTextSecondary);
         }
     }
 
@@ -207,7 +242,7 @@ private:
         const auto& state = room_->network.state();
         phase_ = state.phase;
         revision_ = state.revision;
-        text("双人联机合作", 640, 640, 42, kTextGold);
+        text(racing ? "同种竞逐" : "双人联机合作", 640, 640, 42, kTextGold);
         if (phase_ == Phase::Offline) {
             showEntry();
         } else if (phase_ == Phase::Connecting || phase_ == Phase::Finished) {
@@ -218,7 +253,7 @@ private:
         }
     }
 
-    std::shared_ptr<CoopRoom> room_;
+    std::shared_ptr<Room> room_;
     Phase phase_ = Phase::Offline;
     std::uint64_t revision_ = 0;
     cocos2d::Node* body_ = nullptr;
@@ -230,7 +265,11 @@ private:
 }  // namespace
 
 void openLanLobby() {
-    LanLobbyScene::open(std::make_shared<CoopRoom>());
+    LanLobbyScene<CoopRoom>::open(std::make_shared<CoopRoom>());
+}
+
+void openRaceLobby() {
+    LanLobbyScene<race::Room>::open(std::make_shared<race::Room>());
 }
 
 }  // namespace ui
