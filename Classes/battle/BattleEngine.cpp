@@ -843,11 +843,13 @@ struct Resolution {
         endTurnStatus(player.unit);
       }
     }
-    if (state.phase == BattlePhase::Finished) {
-      return;
-    }
+    resumePlayerPhase();
+  }
+
+  void resumePlayerPhase() {
+    if (state.phase == BattlePhase::Finished) return;
     refreshIntents();
-    // 出牌也可能令最后一名尚未结束回合的玩家阵亡。
+    // 出牌或退场都可能使所有剩余玩家已经结束回合。
     if (std::all_of(state.players.begin(), state.players.end(),
                     [](const PlayerState &p) {
                       return p.unit.hp == 0 || p.turnEnded;
@@ -867,6 +869,12 @@ struct BattleEngine::Impl {
   BattleState state;
   std::mt19937 rng;
   std::vector<BattleEvent> log;
+  struct Absence {
+    EntityId id;
+    int hp;
+    std::uint32_t round;
+  };
+  std::optional<Absence> absent;
 
   BattleResult failure(ValidationResult status) const {
     return {std::move(status), state, {}};
@@ -967,6 +975,39 @@ BattleResult BattleEngine::execute(const BattleCommand &command) {
   }
   return impl->resolve(
       [&command](Resolution &pending) { pending.execute(command); });
+}
+
+BattleResult BattleEngine::withdrawPlayer(EntityId playerId) {
+  const auto &state = impl->state;
+  if (state.phase != BattlePhase::PlayerTurn || state.players.size() != 2 ||
+      !isPlayer(state, playerId) || state.players[0].unit.hp <= 0 ||
+      state.players[1].unit.hp <= 0) {
+    return impl->failure({BattleError::InvalidPlayer, "无法让该角色退场。"});
+  }
+  const Impl::Absence saved{playerId, state.players[playerId - 1].unit.hp, state.round};
+  auto result = impl->resolve([playerId](Resolution &pending) {
+    // Zero HP is the engine's inactive slot. Withdrawal causes no damage or death triggers.
+    pending.state.players[playerId - 1].unit.hp = 0;
+    pending.resumePlayerPhase();
+  });
+  if (result.status.succeeded()) impl->absent = saved;
+  return result;
+}
+
+BattleResult BattleEngine::returnPlayer(EntityId playerId) {
+  if (!impl->absent || impl->absent->id != playerId ||
+      impl->state.phase != BattlePhase::PlayerTurn) {
+    return impl->failure({BattleError::InvalidPlayer, "该角色未退场或战斗已结束。"});
+  }
+  auto result = impl->resolve([saved = *impl->absent](Resolution &pending) {
+    auto &player = pending.state.players[saved.id - 1];
+    player.unit.hp = saved.hp;
+    // A missed round grants neither a fresh hand nor a second turn.
+    if (pending.state.round != saved.round) player.turnEnded = true;
+    pending.resumePlayerPhase();
+  });
+  if (result.status.succeeded()) impl->absent.reset();
+  return result;
 }
 
 const BattleState &BattleEngine::getState() const noexcept {

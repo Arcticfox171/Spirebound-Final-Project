@@ -3,6 +3,7 @@
 #include "ui/MainMenuScene.h"
 #include "ui/ResultScene.h"
 #include "ui/RewardScene.h"
+#include "ui/RaceView.h"
 #include "ui/UiTheme.h"
 #include "ui/battle/BattleScene.h"
 #include "ui/battle/LocalBattleSession.h"
@@ -124,8 +125,10 @@ cocos2d::Node* mapStampWithLabels(const adventure::MapNode& node, bool reachable
 }  // namespace
 
 cocos2d::Scene* MapScene::createScene(std::shared_ptr<adventure::AdventureRun> run,
-                                       const std::string& notice) {
+                                       const std::string& notice,
+                                       std::shared_ptr<race::Room> race) {
     auto* scene = new (std::nothrow) MapScene();
+    if (scene) scene->race_ = std::move(race);
     if (scene != nullptr && scene->initWithRun(std::move(run))) {
         if (!notice.empty()) scene->tip_label_->setString(notice);
         scene->autorelease();
@@ -151,6 +154,7 @@ bool MapScene::initWithRun(std::shared_ptr<adventure::AdventureRun> run) {
 
     buildTopHud();
     buildMapGraph();
+    if (race_) attachRaceHud(this, race_, {948, 690});
 
     auto* footer = theme::createBoxNode(
         Size(visible_size.width, 64), Color4F(0.10f, 0.09f, 0.10f, 0.96f), theme::kPanelBorder);
@@ -171,8 +175,10 @@ bool MapScene::initWithRun(std::shared_ptr<adventure::AdventureRun> run) {
     addChild(tip_label_, 4);
 
     auto* back_btn = theme::createActionButton(
-        "← 主菜单", cocos2d::Size(136.0f, 38.0f), theme::kPanelFill, theme::kPanelBorder,
-        theme::kTextSecondary, 16.0f, []() {
+        race_ ? "退出至主菜单" : "← 主菜单",
+        cocos2d::Size(136.0f, 38.0f), theme::kPanelFill, theme::kPanelBorder,
+        theme::kTextSecondary, 16.0f, [this]() {
+            if (race_) race_->leave();
             cocos2d::Director::getInstance()->replaceScene(MainMenuScene::createScene());
         });
     back_btn->setPosition(cocos2d::Vec2(origin.x + 88.0f, origin.y + 34.0f));
@@ -228,12 +234,12 @@ void MapScene::buildTopHud() {
             addChild(icon, 6);
         }
         const auto* relic = run_->data()->findRelic(relic_id);
-        if (relic != nullptr) {
+        if (relic != nullptr && (!race_ || run_->relics().size() <= 2)) {
             auto* rname = theme::createStyledLabel(relic->name, 14.0f, theme::kTextBlue, true);
             rname->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
             rname->setPosition(cocos2d::Vec2(relic_x + 26.0f, hud_y));
             addChild(rname, 6);
-            relic_x += 128.0f;
+            relic_x += race_ ? 104.0f : 128.0f;
         } else {
             relic_x += 56.0f;
         }
@@ -399,23 +405,31 @@ void MapScene::startBattle(int node_id) {
     auto run = run_;
 
     auto* battle_scene = BattleScene::createScene(
-        std::move(session), [run, node_id](const battle::BattleState& final_state) {
+        session, [run, node_id, session, race = race_](const battle::BattleState& final_state) {
             const auto next_route = run->completeBattle(node_id, final_state);
+            if (race && next_route != adventure::PostBattleRoute::Invalid)
+                race->finishFight(final_state, session->getLog());
             if (next_route == adventure::PostBattleRoute::Reward) {
                 const auto offer = run->generateRewardOffer(node_id);
                 cocos2d::Director::getInstance()->replaceScene(
-                    RewardScene::createScene(run, offer));
+                    RewardScene::createScene(run, offer, race));
             } else if (next_route == adventure::PostBattleRoute::Invalid) {
                 cocos2d::Director::getInstance()->replaceScene(
-                    MapScene::createScene(run, "战斗结果无效，请重新选择路线。"));
+                    MapScene::createScene(run, "战斗结果无效，请重新选择路线。", race));
+            } else if (race && !race->solo()) {
+                cocos2d::Director::getInstance()->replaceScene(createRaceResult(run, race));
             } else {
                 cocos2d::Director::getInstance()->replaceScene(ResultScene::createScene(run));
             }
-        });
+        }, race_ != nullptr);
 
     if (battle_scene == nullptr) {
         show_error("战斗场景初始化失败。");
         return;
+    }
+    if (race_) {
+        race_->enterFight(node_id, run_->currentHp());
+        attachRaceHud(battle_scene, race_, {772, 692}, session);
     }
     cocos2d::Director::getInstance()->replaceScene(battle_scene);
 }

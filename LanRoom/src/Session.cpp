@@ -80,6 +80,13 @@ struct Session::Impl {
     std::string notice;
     bool connecting = false;
     bool joined = false;
+    bool pending = false;
+    std::string guestKey;
+    Clock::time_point approvalDeadline;
+
+    bool reserved() const {
+        return listener.valid() && !joined && !guestKey.empty() && inBattle(state.phase);
+    }
     Clock::time_point lastReceive;
     Clock::time_point lastHeartbeat;
 
@@ -97,6 +104,7 @@ struct Session::Impl {
 
     bool usable() const {
         return isValidId(config.contentVersion) && !config.characters.empty() &&
+               (config.rejoinKey.empty() || isValidId(config.rejoinKey)) &&
                std::all_of(config.characters.begin(), config.characters.end(), isValidId);
     }
 
@@ -110,7 +118,8 @@ struct Session::Impl {
         state = Snapshot{};
         activeEpoch = 0;
         epochStartRevision = 0;
-        joined = connecting = false;
+        joined = connecting = pending = false;
+        guestKey.clear();
         notice.clear();
     }
 
@@ -119,10 +128,16 @@ struct Session::Impl {
             reset();
         } else {
             peer.close();
-            if (joined) {
+            pending = false;
+            if (joined && !guestKey.empty() && state.phase == Phase::Playing) {
+                // Keep both seats and the live engine. Only the host can act until approval.
+                state.countdown = -1;
+            } else if (joined) {
+                guestKey.clear();
                 state.players[1] = Player{};
                 state.players[0].ready = false;
                 state.phase = Phase::Waiting;
+                state.countdown = -1;
                 state.battleView.clear();
                 activeEpoch = 0;
                 epochStartRevision = 0;
@@ -145,12 +160,12 @@ struct Session::Impl {
         for (auto& player : state.players) player.ready = false;
     }
 
-    bool publish() {
-        std::string guestView;
+    bool publish(std::string guestView = {}) {
+        state.countdown = -1;
         bool invalidView = false;
         if (inBattle(state.phase)) {
             state.battleView = battle->viewFor(Seat::Host);
-            guestView = battle->viewFor(Seat::Guest);
+            if (guestView.empty()) guestView = battle->viewFor(Seat::Guest);
             if (!isValidPayload(state.battleView) || !isValidPayload(guestView)) {
                 // The engine may already have committed the action. Never let
                 // either seat continue from a stale or partially encoded state.
@@ -261,7 +276,8 @@ struct Session::Impl {
             if (stream.get() != ' ' || !std::getline(stream, next.battleView) ||
                 !isValidPayload(next.battleView)) return false;
         } else if (!stream.eof()) return false;
-        if (!joined && next.phase != Phase::Lobby) return false;
+        if (!joined && next.phase != (pending ? Phase::Playing : Phase::Lobby)) return false;
+        pending = false;
         if (next.revision > state.revision) state = std::move(next);
         joined = true;
         return true;
@@ -269,20 +285,54 @@ struct Session::Impl {
 
     std::string greeting() const { return "JOIN 1 " + config.contentVersion; }
 
+    void refuse(const std::string& code) {
+        peer.queue("ERR " + code);
+        peer.flush();
+        disconnect(code);
+    }
+
+    void greet(const std::string& line) {
+        const auto prefix = greeting();
+        std::string key;
+        if (!config.rejoinKey.empty() && line.compare(0, prefix.size() + 1, prefix + " ") == 0)
+            key = line.substr(prefix.size() + 1);
+        if (config.rejoinKey.empty() ? line != prefix : !isValidId(key))
+            return refuse("version_mismatch");
+        if (reserved()) {
+            if (state.phase != Phase::Playing) return refuse("not_playing");
+            if (key != guestKey) return refuse("seat_reserved");
+            pending = true;
+            approvalDeadline = Clock::now() + std::chrono::seconds(30);
+            sendLine("REJOIN_PENDING");
+            return;
+        }
+        guestKey = key;
+        joined = true;
+        state.phase = Phase::Lobby;
+        publish();
+    }
+
     void receive(const std::string& line) {
         lastReceive = Clock::now();
-        if (joined && line == "PING") return;
+        if ((joined || pending) && line == "PING") return;
         if (listener.valid()) {
             if (joined) {
                 apply(Seat::Guest, line);
-            } else if (line == greeting()) {
-                joined = true;
-                state.phase = Phase::Lobby;
-                publish();
+            } else if (pending) {
+                refuse("awaiting_approval");
             } else {
-                peer.queue("ERR version_mismatch");
-                peer.flush();
-                disconnect("version_mismatch");
+                greet(line);
+            }
+        } else if (!joined && !pending && !config.rejoinKey.empty() && line == "REJOIN_PENDING") {
+            pending = true;
+        } else if (joined && line.compare(0, 6, "CLOCK ") == 0) {
+            std::istringstream input(line.substr(6));
+            std::uint64_t revision;
+            int seconds;
+            if (!(input >> revision >> seconds) || !input.eof() || seconds < 0 || seconds > 60) {
+                disconnect("bad_snapshot");
+            } else if (state.phase == Phase::Playing && revision == state.revision) {
+                state.countdown = seconds;
             }
         } else if (line.compare(0, 4, "ERR ") == 0 && isValidId(line.substr(4))) {
             if (joined) notice = line.substr(4);
@@ -321,8 +371,12 @@ struct Session::Impl {
         if (listener.valid()) acceptGuest();
         if (!peer.valid()) return;
         const auto now = Clock::now();
-        if (now - lastReceive > std::chrono::seconds(joined ? 12 : 5)) {
-            disconnect(joined ? "peer_timeout" : "join_timeout");
+        if (pending && listener.valid() && now >= approvalDeadline) {
+            refuse("rejoin_timeout");
+            return;
+        }
+        if (now - lastReceive > std::chrono::seconds(joined || pending ? 12 : 5)) {
+            disconnect(joined || pending ? "peer_timeout" : "join_timeout");
             return;
         }
         if (connecting) {
@@ -333,9 +387,9 @@ struct Session::Impl {
                 return;
             }
             connecting = false;
-            if (!sendLine(greeting())) return;
+            if (!sendLine(greeting() + (config.rejoinKey.empty() ? "" : " " + config.rejoinKey))) return;
         }
-        if (joined && now - lastHeartbeat >= std::chrono::seconds(2)) {
+        if ((joined || pending) && now - lastHeartbeat >= std::chrono::seconds(2)) {
             lastHeartbeat = now;
             if (!sendLine("PING")) return;
         }
@@ -411,13 +465,48 @@ bool Session::startBattle() {
 bool Session::returnToLobby() {
     if (!impl_->listener.valid()) return impl_->fail("host_only");
     if (impl_->state.phase != Phase::Finished) return impl_->fail("not_finished");
+    if (impl_->reserved()) {
+        impl_->reset();
+        return true;
+    }
     impl_->resetLobby();
     return impl_->publish();
+}
+
+bool Session::guestAbsent() const { return impl_->reserved(); }
+bool Session::rejoinPending() const { return impl_->pending; }
+
+bool Session::answerRejoin(bool accept) {
+    auto& room = *impl_;
+    if (!room.reserved() || !room.pending || room.state.phase != Phase::Playing) return false;
+    if (!accept) {
+        room.refuse("rejoin_declined");
+        return true;
+    }
+    auto checkpoint = room.battle->resumeGuest();
+    if (!isValidPayload(checkpoint)) {
+        room.refuse("invalid_battle_view");
+        return false;
+    }
+    room.pending = false;
+    room.joined = true;
+    room.epochStartRevision = 0;
+    return room.publish(std::move(checkpoint));
 }
 
 bool Session::act(const std::string& command) {
     if (!isValidPayload(command)) return impl_->fail("bad_action");
     return impl_->submit("ACT " + std::to_string(state().revision) + " " + command);
+}
+
+bool Session::setCountdown(int seconds) {
+    if (!isHost() || !impl_->joined || state().phase != Phase::Playing || seconds < 0 || seconds > 60)
+        return false;
+    if (seconds == state().countdown) return true;
+    if (!impl_->sendLine("CLOCK " + std::to_string(state().revision) + " " +
+                         std::to_string(seconds))) return false;
+    impl_->state.countdown = seconds;
+    return true;
 }
 
 const Snapshot& Session::state() const { return impl_->state; }

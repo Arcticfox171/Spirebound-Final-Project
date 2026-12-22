@@ -87,6 +87,11 @@ public:
     // 再自动结算敌方阶段。战斗继续时推进到下一回合的共同玩家阶段。
     [[nodiscard]] BattleResult execute(const BattleCommand& command);
 
+    // 仅供合作房主在队友退场时调用。保留实体编号，移出行动、目标及遗物结算。
+    [[nodiscard]] BattleResult withdrawPlayer(EntityId playerId);
+    // 仅恢复暂时退场的同一角色，阵亡玩家不能通过重连复活。
+    [[nodiscard]] BattleResult returnPlayer(EntityId playerId);
+
     // 借用引擎内的状态或日志。开战前返回默认状态及空日志。
     // 引用及其派生的迭代器仅保证有效到下次成功写入或引擎销毁。
     [[nodiscard]] const BattleState& getState() const noexcept;

@@ -1,6 +1,7 @@
 #include "ui/RewardScene.h"
 
 #include "ui/MapScene.h"
+#include "ui/RaceView.h"
 #include "ui/UiTheme.h"
 
 #include <string>
@@ -25,8 +26,10 @@ battle::CardType toBattleCardType(content::CardSpec::Kind kind) {
 }  // namespace
 
 cocos2d::Scene* RewardScene::createScene(std::shared_ptr<adventure::AdventureRun> run,
-                                         adventure::RewardOffer offer) {
+                                         adventure::RewardOffer offer,
+                                         std::shared_ptr<race::Room> race) {
     auto* scene = new (std::nothrow) RewardScene();
+    if (scene) scene->race_ = std::move(race);
     if (scene != nullptr && scene->initWithOffer(std::move(run), std::move(offer))) {
         scene->autorelease();
         return scene;
@@ -42,6 +45,7 @@ bool RewardScene::initWithOffer(std::shared_ptr<adventure::AdventureRun> run,
     }
     run_ = std::move(run);
     offer_ = std::move(offer);
+    if (race_) attachRaceHud(this, race_, {1100, 658});
 
     const content::Relic* gained_relic = nullptr;
     if (offer_.relicReward.has_value()) {
@@ -136,7 +140,7 @@ bool RewardScene::initWithOffer(std::shared_ptr<adventure::AdventureRun> run,
         const std::string chosen_id = card_id;
         theme::attachCenteredClickHandler(card_node, hit_size, [this, chosen_id]() {
             run_->claimRewardCard(chosen_id);
-            cocos2d::Director::getInstance()->replaceScene(MapScene::createScene(run_));
+            cocos2d::Director::getInstance()->replaceScene(MapScene::createScene(run_, {}, race_));
         });
 
         addChild(card_node, 3);
@@ -145,7 +149,7 @@ bool RewardScene::initWithOffer(std::shared_ptr<adventure::AdventureRun> run,
     auto* skip_btn = theme::createActionButton(
         "跳过卡牌", cocos2d::Size(200.0f, 46.0f), theme::kCrimsonFill, theme::kPanelBorder,
         theme::kTextPrimary, 19.0f, [this]() {
-            cocos2d::Director::getInstance()->replaceScene(MapScene::createScene(run_));
+            cocos2d::Director::getInstance()->replaceScene(MapScene::createScene(run_, {}, race_));
         });
     skip_btn->setPosition(cocos2d::Vec2(cx, origin.y + 52.0f));
     addChild(skip_btn, 4);

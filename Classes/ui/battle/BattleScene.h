@@ -19,6 +19,7 @@
 
 namespace ui {
 
+class LanBattleSession;
 namespace theme { class EffectTip; }
 
 // Shared battle UI scene modeled after Slay the Spire Act 1 (Exordium).
@@ -29,7 +30,7 @@ public:
     using FinishedCallback = std::function<void(const battle::BattleState&)>;
 
     static cocos2d::Scene* createScene(std::shared_ptr<IBattleSession> session,
-                                       FinishedCallback on_finished);
+                                       FinishedCallback on_finished, bool racing = false);
 
     bool initWithSession(std::shared_ptr<IBattleSession> session,
                          FinishedCallback on_finished);
@@ -55,6 +56,7 @@ private:
     void rebuildBattleLog();
     void rebuildModal();
     void rebuildFinishOverlay();
+    void updateCoopControls();
     void openModal(BattleModal modal);
 
     void presentNextStep();
@@ -91,6 +93,9 @@ private:
     std::string formatEventLine(const battle::BattleEvent& event) const;
 
     std::shared_ptr<IBattleSession> session_;
+    LanBattleSession* coop_ = nullptr; // non-owning, backed by session_
+    cocos2d::Node* coop_controls_ = nullptr;
+    std::string coop_controls_state_;
     FinishedCallback on_finished_;
     battle::BattleState display_;
     std::deque<BattleStep> pending_steps_;
@@ -109,6 +114,7 @@ private:
     bool active_card_in_play_zone_ = false;
     bool log_visible_ = false;
     bool finish_callback_invoked_ = false;
+    bool racing_ = false;
     BattleModal active_modal_ = BattleModal::None;
 
     std::unordered_map<battle::EntityId, cocos2d::Vec2> unit_positions_;

@@ -507,6 +507,29 @@ public:
         return engine_ != nullptr && engine_->isFinished();
     }
 
+    const battle::BattleState& state() const { return engine_->getState(); }
+
+    const auto& log() const { return engine_->getLog(); }
+
+    bool returnPlayer(Seat seat) {
+        return engine_->returnPlayer(seatToEntityId(seat)).status.succeeded();
+    }
+
+    // Only include the recent, seat-filtered history visible in the log panel.
+    battle_wire::View checkpoint(Seat viewer, std::size_t count) const {
+        auto view = projectView(viewer);
+        const auto& events = log();
+        view.recentEvents.clear();
+        for (auto i = events.size() - std::min(count, events.size()); i < events.size(); ++i)
+            view.recentEvents.push_back(projectEvent(events[i], seatToEntityId(viewer)));
+        return view;
+    }
+
+    std::string withdraw(Seat seat) {
+        const auto result = engine_->withdrawPlayer(seatToEntityId(seat));
+        return result.status.succeeded() ? std::string{} : battleErrorCode(result.status.error);
+    }
+
     std::uint64_t actionEpoch() const override {
         if (!engine_) return 0;
         const auto& st = engine_->getState();

@@ -8,12 +8,14 @@
 #include <memory>
 #include <optional>
 
+namespace race { class Room; }
 namespace ui {
 
 class MapScene final : public cocos2d::Scene {
 public:
     static cocos2d::Scene* createScene(std::shared_ptr<adventure::AdventureRun> run,
-                                       const std::string& notice = {});
+                                       const std::string& notice = {},
+                                       std::shared_ptr<race::Room> race = {});
 
     bool initWithRun(std::shared_ptr<adventure::AdventureRun> run);
 
@@ -38,6 +40,7 @@ private:
     void finishChoice(bool success, const std::string& notice);
 
     std::shared_ptr<adventure::AdventureRun> run_;
+    std::shared_ptr<race::Room> race_;
     cocos2d::Node* overlay_ = nullptr;
     std::optional<std::size_t> selected_card_;
     cocos2d::Label* tip_label_ = nullptr;

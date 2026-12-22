@@ -1,6 +1,7 @@
 #include "ui/battle/BattleScene.h"
 
 #include "ui/MainMenuScene.h"
+#include "ui/battle/LanBattleSession.h"
 #include "ui/UiTheme.h"
 
 #include <algorithm>
@@ -303,8 +304,9 @@ void drawDashedPlayLine(cocos2d::DrawNode* draw, float left_x, float right_x, fl
 }  // namespace
 
 cocos2d::Scene* BattleScene::createScene(std::shared_ptr<IBattleSession> session,
-                                         FinishedCallback on_finished) {
+                                         FinishedCallback on_finished, bool racing) {
     auto* scene = new (std::nothrow) BattleScene();
+    if (scene) scene->racing_ = racing;
     if (scene != nullptr && scene->initWithSession(std::move(session), std::move(on_finished))) {
         scene->autorelease();
         return scene;
@@ -320,10 +322,15 @@ bool BattleScene::initWithSession(std::shared_ptr<IBattleSession> session,
     }
 
     session_ = std::move(session);
+    coop_ = dynamic_cast<LanBattleSession*>(session_.get());
     on_finished_ = std::move(on_finished);
 
     session_->setUpdateListener(
         [this](const battle::BattleState& state, const std::vector<battle::BattleEvent>& events) {
+            if (coop_ && (coop_->takingOver() || coop_->observing())) {
+                active_modal_ = BattleModal::None;
+                cancelCardSelection();
+            }
             // A teammate's action must not cancel a card awaiting a target.
             if (selected_card_id_) {
                 const auto& players = state.players;
@@ -351,6 +358,12 @@ bool BattleScene::initWithSession(std::shared_ptr<IBattleSession> session,
 
     buildStaticLayout();
     refreshAll();
+    if (coop_ && coop_->rejoined()) {
+        const auto* player = localPlayer();
+        if (player && player->unit.hp <= 0) showFeedback("重连成功，角色已阵亡，正在观战。", false);
+        else if (player && player->turnEnded) showFeedback("重连成功，下一回合可行动。", false);
+        else showFeedback("重连成功，已恢复你的角色和手牌。", false);
+    }
     scheduleUpdate();
     return true;
 }
@@ -363,6 +376,7 @@ void BattleScene::update(float dt) {
     }
     if (session_) {
         session_->poll(dt);
+        if (coop_) updateCoopControls();
     }
 }
 
@@ -453,7 +467,10 @@ void BattleScene::buildStaticLayout() {
     addChild(effect_tip_, 20);
     addChild(modal_layer_, 22);
     addChild(overlay_layer_, 25);
-
+    if (coop_) {
+        coop_controls_ = cocos2d::Node::create();
+        addChild(coop_controls_, 28);
+    }
     setupCardInteractionListeners();
 }
 
@@ -466,7 +483,6 @@ void BattleScene::refreshAll() {
     unit_sprites_.clear();
     enemy_hit_boxes_.clear();
     local_player_hit_box_.reset();
-    hand_card_nodes_.clear();
 
     display_ = session_->getState();
     const auto& log = session_->getLog();
@@ -498,7 +514,11 @@ void BattleScene::refreshAll() {
     rebuildTopHud();
     rebuildPlayers();
     rebuildEnemies();
-    rebuildHandAndControls();
+    // A teammate's move can refresh the scene between pointer-down and release.
+    // Keep the original hand node alive until its touch listener receives release.
+    if (!(coop_ && card_is_dragging_ && selected_card_id_ && !session_->isFinished())) {
+        rebuildHandAndControls();
+    }
     rebuildBattleLog();
     rebuildModal();
     rebuildFinishOverlay();
@@ -526,10 +546,12 @@ void BattleScene::rebuildTopHud() {
     hud_layer_->addChild(bg);
 
     const auto* local_player = localPlayer();
-    const std::string mode_tag = isCooperative() ? "联机" : "单机";
+    const std::string mode_tag = racing_ ? "冒险" : coop_ && coop_->detached() ? "本地" :
+                                 isCooperative() ? "联机" : "单机";
+    const bool observing = coop_ && coop_->observing() && state.phase == battle::BattlePhase::PlayerTurn;
     auto* round_lbl = theme::createStyledLabel(
         "[" + mode_tag + "]  第 " + std::to_string(state.round) + " 回合 · " +
-            phaseText(state.phase, local_player),
+            (observing ? "观战中" : phaseText(state.phase, local_player)),
         18.5f, theme::kTextGold, true);
     round_lbl->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
     round_lbl->setPosition(cocos2d::Vec2(origin.x + 20.0f, hud_y));
@@ -564,15 +586,15 @@ void BattleScene::rebuildTopHud() {
             auto* rlbl = theme::createStyledLabel(rname, 14.0f, theme::kTextBlue, true);
             rlbl->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
             rlbl->setPosition(cocos2d::Vec2(24.0f, 0.0f));
-            rnode->addChild(rlbl);
+            if (!racing_ || local_player->relics.size() == 1) rnode->addChild(rlbl);
 
             theme::attachCenteredClickHandler(
-                rnode, cocos2d::Size(116.0f, 40.0f),
+                rnode, cocos2d::Size(racing_ ? 46.0f : 116.0f, 40.0f),
                 [this, rdesc]() {
                     if (pending_steps_.empty()) showFeedback("遗物效果 — " + rdesc, false);
                 });
             hud_layer_->addChild(rnode);
-            rx += 136.0f;
+            rx += racing_ ? 50.0f : 136.0f;
         }
     }
 
@@ -593,7 +615,7 @@ void BattleScene::rebuildTopHud() {
     hud_layer_->addChild(log_btn);
 
     auto* quit_btn = theme::createActionButton(
-        "主菜单", cocos2d::Size(94.0f, 34.0f), theme::kPanelFillSoft, theme::kPanelBorder,
+        racing_ ? "退出冒险" : "主菜单", cocos2d::Size(94.0f, 34.0f), theme::kPanelFillSoft, theme::kPanelBorder,
         theme::kTextSecondary, 14.0f, []() {
             cocos2d::Director::getInstance()->replaceScene(MainMenuScene::createScene());
         });
@@ -605,10 +627,11 @@ void BattleScene::rebuildPlayers() {
     players_layer_->removeAllChildren();
     const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
     const auto& players = display_.players;
-    const bool two_players = (players.size() >= 2);
+    const bool two_players = (players.size() >= 2 && !(coop_ && coop_->withdrawn()));
 
     for (std::size_t i = 0; i < players.size(); ++i) {
         const auto& player = players[i];
+        if (coop_ && coop_->withdrawn() == player.unit.id) continue;
         const bool is_local = (player.unit.id == session_->getLocalPlayerId());
         const bool dead = (player.unit.hp <= 0);
 
@@ -859,6 +882,7 @@ void BattleScene::rebuildEnemies() {
 void BattleScene::rebuildHandAndControls() {
     hand_layer_->removeAllChildren();
     hand_card_nodes_.clear();
+    if (coop_ && coop_->observing()) return;
     const auto visible_size = cocos2d::Director::getInstance()->getVisibleSize();
     const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
     const auto* local_player = localPlayer();
@@ -1262,6 +1286,161 @@ void BattleScene::rebuildModal() {
     modal_layer_->addChild(close_btn, 3);
 }
 
+void BattleScene::updateCoopControls() {
+    const auto prompt = coop_->prompt();
+    const bool modal = prompt != CoopPrompt::None;
+    const int seconds = coop_->countdown();
+    const auto actor = coop_->getLocalPlayerId();
+    const bool switching = coop_->canSwitch();
+    const bool ready = pending_steps_.empty() && !coop_->isFinished();
+    std::string status;
+    if (ready) {
+        if (modal) status = prompt == CoopPrompt::Rejoin ? "rejoin" :
+                            prompt == CoopPrompt::Idle ? "idle" : "offline";
+        else if (seconds) status = std::to_string(seconds);
+        else if (coop_->observing()) status = "observe";
+        else if (coop_->takingOver()) status = (switching ? "switch" : "play") + std::to_string(actor);
+        else if (coop_->withdrawn() || coop_->detached()) status = "alone";
+    }
+    if (status == coop_controls_state_) return;
+    if (coop_controls_state_ == "rejoin" && !coop_->detached())
+        showFeedback("队友已重连，双方各自操作原角色。", false);
+    coop_controls_state_ = status;
+    coop_controls_->removeAllChildren();
+    if (status.empty()) return;
+
+    using namespace theme;
+    const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
+    auto place = [&](cocos2d::Node* node, float x, float y) {
+        node->setPosition(origin + cocos2d::Vec2(x, y));
+        coop_controls_->addChild(node);
+    };
+    if (!modal) {
+        std::string text;
+        if (seconds) {
+            text = coop_->waitingForPeer() ? "等待队友 · 剩余 " : "请行动 · 剩余 ";
+            text += std::to_string(seconds) + " 秒";
+        } else if (coop_->observing()) {
+            text = coop_->withdrawn() ? "你的角色已退场 · 观战中" : "队友已接管 · 观战中";
+            showFeedback("本场由队友继续操作，你可以观战至结算。", false);
+        } else if (coop_->takingOver()) {
+            text = actor == 1 ? "操作中 · 房主" : "操作中 · 客机";
+        } else {
+            text = coop_->detached() ? "单人继续 · 可重连" : "独自战斗";
+        }
+        place(createStyledLabel(text, 17, kTextGold, true), switching ? 694 : 772, 692);
+        if (switching) {
+            place(createActionButton("切换角色", {128, 36}, kBronzeFill, kGoldBorder,
+                kTextGold, 17, [this] {
+                    if (pending_steps_.empty()) coop_->switchCharacter();
+                }), 842, 692);
+        }
+        return;
+    }
+
+    const bool idle = prompt == CoopPrompt::Idle;
+    cancelCardSelection();
+    effect_tip_->setVisible(false);
+    auto* shade = cocos2d::LayerColor::create(cocos2d::Color4B(5, 8, 14, 192));
+    coop_controls_->addChild(shade);
+    auto* blocker = cocos2d::EventListenerTouchOneByOne::create();
+    blocker->setSwallowTouches(true);
+    blocker->onTouchBegan = [](cocos2d::Touch*, cocos2d::Event*) { return true; };
+    shade->getEventDispatcher()->addEventListenerWithSceneGraphPriority(blocker, shade);
+    place(createBoxNode({688, 332}, kPanelFill, kGoldBorder), 640, 360);
+    if (prompt == CoopPrompt::Rejoin) {
+        const bool dead = !coop_->withdrawn() && coop_->getState().players[1].unit.hp == 0;
+        const char* hint = dead ? "队友角色已阵亡，重连后只能观战。" :
+            coop_->withdrawn() ? "队友将带着退场时的生命归队，跨回合后需等下一轮行动。" :
+            "队友将重新操作自己的角色，保留当前手牌、能量和回合进度。";
+        place(createStyledLabel("队友申请重连", 32, kTextGold, true), 640, 457);
+        place(createStyledLabel(hint, 19, kTextPrimary), 640, 393);
+        place(createStyledLabel("拒绝或超时后，当前进度不变。", 17, kTextSecondary), 640, 354);
+        auto answer = [this](CoopChoice choice) {
+            if (coop_->prompt() == CoopPrompt::Rejoin) coop_->choose(choice);
+        };
+        place(createActionButton("同意重连", {216, 54}, kEmeraldFill, kGoldBorder,
+            kTextPrimary, 20, [answer] { answer(CoopChoice::Accept); }), 518, 268);
+        place(createActionButton("拒绝申请", {216, 54}, kPanelFillSoft, kPanelBorder,
+            kTextPrimary, 20, [answer] { answer(CoopChoice::Decline); }), 762, 268);
+        return;
+    }
+    place(createStyledLabel(idle ? "队友已 60 秒未操作" : "队友已离开房间",
+                            32, kTextGold, true), 640, 470);
+    place(createStyledLabel(coop_->canWithdraw() ? "队友退场后，只有你的角色继续战斗。"
+                                                : "你的角色已无法行动，可以接管队友继续战斗。",
+                            19, kTextPrimary), 640, 416);
+    place(createStyledLabel(idle ? "接管后可切换角色，队友本场转为观战。"
+                                 : "退场和接管均保留座位，队友可申请重连。",
+                            17, kTextSecondary), 640, 383);
+    auto button = [&](const char* label, CoopChoice action, float x, float y, bool primary) {
+        place(createActionButton(label, {232, 50}, primary ? kBronzeFill : kPanelFillSoft,
+            primary ? kGoldBorder : kPanelBorder, primary ? kTextGold : kTextPrimary, 20,
+            [this, action, prompt] {
+                if (coop_->prompt() == prompt) coop_->choose(action);
+            }), x, y);
+    };
+    if (coop_->canWithdraw()) button("队友退场", CoopChoice::Withdraw, 510, 320, true);
+    button("接管队友角色", CoopChoice::TakeOver, coop_->canWithdraw() ? 770 : 640, 320, true);
+    if (idle) button("继续等待", CoopChoice::Wait, 510, 250, false);
+    button("退出房间", CoopChoice::Leave, idle ? 770 : 640, 250, false);
+}
+
+namespace {
+void showCoopReport(cocos2d::Node* box, const LanBattleSession& session, bool victory) {
+    using namespace theme;
+    using std::to_string;
+    const auto& state = session.getState();
+    const auto stats = session.report();
+    const auto place = [box](cocos2d::Node* n, float x, float y) {
+        n->setPosition(x, y);
+        box->addChild(n);
+    };
+    const auto label = [&](const std::string& text, float x, float y, float size,
+                           const cocos2d::Color3B& color) {
+        place(createStyledLabel(text, size, color), x, y);
+    };
+    label(victory ? "合作胜利" : "合作落败", 0, 246, 40, victory ? kTextGold : kTextRed);
+    const auto total = stats.roles[0].damage + stats.roles[1].damage + stats.poison;
+    label("共 " + to_string(state.round) + " 回合     ·     团队伤害 " + to_string(total) +
+          "     ·     其中毒伤 " + to_string(stats.poison), 0, 198, 19, kTextSecondary);
+    for (int i = 0; i < 2; ++i) {
+        const auto& p = state.players[i];
+        const auto& s = stats.roles[i];
+        const float x = i ? 196 : -196;
+        const bool mine = session.seat() == p.unit.id;
+        const auto color = mine ? kTextGold : kTextBlue;
+        place(createBoxNode({368, 304}, kPanelFillSoft, mine ? kGoldBorder : kPanelBorder), x, 15);
+        if (auto* sprite = createFittedSprite(heroSpritePath(p.characterId), {78, 78}))
+            place(sprite, x - 119, 117);
+        const auto hero = session.findCharacterInfo(p.characterId);
+        const std::string seat = i ? "客机" : "房主";
+        label((hero ? hero->name : p.characterId) + "    " + seat + (mine ? "（你）" : ""),
+              x + 37, 133, 20, color);
+        const bool retired = session.withdrawn() == p.unit.id;
+        const std::string health = retired ? "已退场" : p.unit.hp <= 0 ? "已阵亡" :
+            "生命 " + to_string(p.unit.hp) + " / " + to_string(p.unit.maxHp);
+        label(health, x + 37, 98, 17, retired || p.unit.hp <= 0 ? kTextSecondary : kTextGreen);
+        auto row = [&](const char* name, std::uint64_t value, float y) {
+            label(name, x - 105, y, 18, kTextSecondary);
+            label(to_string(value), x + 110, y, 21, kTextPrimary);
+        };
+        row("直接伤害", s.damage, 52);
+        row("获得格挡", s.block, 13);
+        row("实际失血", s.lost, -26);
+        row("恢复生命", s.healed, -65);
+        row("出牌次数", s.cards, -104);
+    }
+    std::string note;
+    if (session.detached()) note = "客机离线    ·    ";
+    else if (session.rejoined()) note = "队友已重连    ·    ";
+    if (session.withdrawn()) note += session.withdrawn() == 1 ? "房主角色退场" : "客机角色退场";
+    else if (session.controller()) note += session.controller() == 1 ? "房主接管角色" : "客机接管角色";
+    else note += session.detached() ? "房主独自完成" : "双人合作";
+    label(note + "    ·    按角色统计，毒伤计入团队", 0, -170, 17, kTextSecondary);
+}
+}  // namespace
+
 void BattleScene::rebuildFinishOverlay() {
     overlay_layer_->removeAllChildren();
     if (!session_->isFinished()) {
@@ -1282,28 +1461,31 @@ void BattleScene::rebuildFinishOverlay() {
     dimmer->getEventDispatcher()->addEventListenerWithSceneGraphPriority(blocker, dimmer);
 
     const bool victory = (session_->getState().outcome == battle::BattleOutcome::Victory);
-    const cocos2d::Size box_size(460.0f, 224.0f);
+    const cocos2d::Size box_size = coop_ ? cocos2d::Size(820, 590) : cocos2d::Size(460, 224);
     auto* box = cocos2d::Node::create();
     box->setPosition(cocos2d::Vec2(cx, cy));
     box->addChild(theme::createBoxNode(
         box_size, theme::kPanelFill, victory ? theme::kGoldBorder : theme::kPanelBorder));
     overlay_layer_->addChild(box);
 
-    auto* title = theme::createStyledLabel(
-        victory ? "战 斗 胜 利 ！" : "战 斗 失 败", 38.0f,
-        victory ? theme::kTextGold : theme::kTextRed, true);
-    title->setPosition(cocos2d::Vec2(0.0f, 54.0f));
-    box->addChild(title);
-
-    auto* sub = theme::createStyledLabel(
-        isCooperative() ? "本场合作战斗已结束，返回房间可再次挑战。" :
-            (victory ? "点击继续领取战后奖励或进入结算" : "点击继续查看本次冒险结算"),
-        17.0f, theme::kTextSecondary, true);
-    sub->setPosition(cocos2d::Vec2(0.0f, 6.0f));
-    box->addChild(sub);
+    const bool detached = coop_ && coop_->detached();
+    if (coop_) {
+        showCoopReport(box, *coop_, victory);
+    } else {
+        auto* title = theme::createStyledLabel(
+            victory ? "战 斗 胜 利 ！" : "战 斗 失 败", 38.0f,
+            victory ? theme::kTextGold : theme::kTextRed, true);
+        title->setPosition(cocos2d::Vec2(0.0f, 54.0f));
+        box->addChild(title);
+        auto* sub = theme::createStyledLabel(
+            victory ? "点击继续领取战后奖励或进入结算" : "点击继续查看本次冒险结算",
+            17.0f, theme::kTextSecondary, true);
+        sub->setPosition(cocos2d::Vec2(0.0f, 6.0f));
+        box->addChild(sub);
+    }
 
     auto* continue_btn = theme::createActionButton(
-        isCooperative() ? "返回房间" : "继 续 ▶", cocos2d::Size(204.0f, 50.0f),
+        detached ? "返回联机大厅" : isCooperative() ? "返回房间" : "继 续 ▶", cocos2d::Size(204.0f, 50.0f),
         victory ? theme::kBronzeFill : theme::kCrimsonFill, theme::kGoldBorder,
         theme::kTextGold, 21.0f, [this]() {
             if (finish_callback_invoked_) {
@@ -1316,7 +1498,7 @@ void BattleScene::rebuildFinishOverlay() {
                 cocos2d::Director::getInstance()->replaceScene(MainMenuScene::createScene());
             }
         });
-    continue_btn->setPosition(cocos2d::Vec2(0.0f, -58.0f));
+    continue_btn->setPosition(cocos2d::Vec2(0.0f, coop_ ? -235.0f : -58.0f));
     box->addChild(continue_btn);
 }
 
@@ -1353,7 +1535,9 @@ void BattleScene::presentNextStep() {
         refreshAll();
         if (was_enemy_turn && display_.phase == battle::BattlePhase::PlayerTurn) {
             const auto* player = localPlayer();
-            if (player && player->unit.hp == 0) {
+            if (coop_ && coop_->observing()) {
+                showFeedback("本场由队友继续操作，你可以观战至结算。", false);
+            } else if (player && player->unit.hp == 0) {
                 showFeedback("你已阵亡，正在观看队友战斗。", false);
             } else {
                 showFeedback("第 " + std::to_string(display_.round) + " 回合，轮到你了。", false);
@@ -1614,6 +1798,7 @@ void BattleScene::setupCardInteractionListeners() {
 
 void BattleScene::beginCardPickup(battle::CardInstanceId instance_id,
                                   const cocos2d::Vec2& pointer_pos) {
+    if (coop_ && (coop_->observing() || coop_->prompt() != CoopPrompt::None)) return;
     const auto* local_player = localPlayer();
     const auto* card = findHandCard(instance_id);
     if (local_player == nullptr || local_player->unit.hp == 0 || card == nullptr) {
@@ -1973,7 +2158,9 @@ std::string BattleScene::resolveUnitName(battle::EntityId id) const {
         if (player.unit.id == id) {
             const auto info = session_->findCharacterInfo(player.characterId);
             std::string name = info.has_value() ? info->name : player.characterId;
-            if (isCooperative()) {
+            if (coop_ && coop_->takingOver()) {
+                name += id == 1 ? " [房主]" : " [客机]";
+            } else if (isCooperative()) {
                 name += id == session_->getLocalPlayerId() ? " [你]" : " [队友]";
             }
             return name;
