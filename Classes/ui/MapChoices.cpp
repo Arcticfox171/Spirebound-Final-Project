@@ -91,7 +91,8 @@ battle::CardType toBattleCardType(content::CardSpec::Kind kind) {
     return battle::CardType::Skill;
 }
 
-Node* deckCard(const content::CardSpec& spec, const std::string& hero, float scale) {
+Node* deckCard(const content::CardSpec& spec, const std::string& hero, float scale,
+               theme::EffectTip* tip, Node* viewport = nullptr) {
     theme::CardRenderSpec render;
     render.id = spec.id;
     render.name = spec.name;
@@ -101,14 +102,13 @@ Node* deckCard(const content::CardSpec& spec, const std::string& hero, float sca
     render.type = toBattleCardType(spec.kind);
     render.isRare = spec.rarity == content::CardRarity::Rare;
     render.exhaust = spec.exhaust;
-    return theme::createSpireCardNode(render, scale);
+    return theme::createSpireCardNode(render, scale, tip, viewport);
 }
 
 }  // namespace
 
 void MapScene::openOverlay() {
     closeOverlay();
-    map_scroll_->stopAutoScroll();
     overlay_ = Node::create();
     auto* dimmer = cocos2d::LayerColor::create(cocos2d::Color4B(6, 8, 12, 205));
     overlay_->addChild(dimmer);
@@ -153,7 +153,6 @@ void MapScene::showLift(int node_id) {
     });
     addOption(panel, false, "继续探索第二层", theme::kSteelBlueFill, [this]() {
         closeOverlay();
-        locateNextLayer();
         tip_label_->setColor(theme::kTextGold);
         tip_label_->setString("请选择第二层的窃火暗巷或风蚀回廊。");
     });
@@ -212,7 +211,7 @@ void MapScene::showEvent(int node_id) {
         }
     } else if (const auto* card = run_->data()->findCard(offer->rewardId)) {
         art = theme::cardArtPath(card->id);
-        reward = "稀有牌  ·  " + card->name + "  ·  " + std::to_string(card->cost) + " 费";
+        reward = "稀有牌  ·  " + card->name + "  ·  " + std::to_string(card->cost) + " 点能量";
         detail = card->description;
     }
 
@@ -268,6 +267,8 @@ void MapScene::showDeck(DeckMode mode, int camp_id, float scroll_percent) {
     scroll->setAnchorPoint(Vec2(0.5f, 0.5f));
     scroll->setPosition(center + Vec2(0, -6));
     overlay_->addChild(scroll, 2);
+    auto* tip = theme::EffectTip::create();
+    overlay_->addChild(tip, 5);
 
     constexpr int kCols = 5;
     constexpr float kCardScale = 0.70f;
@@ -286,7 +287,7 @@ void MapScene::showDeck(DeckMode mode, int camp_id, float scroll_percent) {
         if (spec == nullptr) {
             continue;
         }
-        auto* card_node = deckCard(*spec, run_->characterId(), kCardScale);
+        auto* card_node = deckCard(*spec, run_->characterId(), kCardScale, tip, scroll);
         const int col = static_cast<int>(i % kCols);
         const int row = static_cast<int>(i / kCols);
         const float x = 112.0f + static_cast<float>(col) * kCellW;
@@ -381,13 +382,16 @@ void MapScene::showUpgradePreview(int camp_id, std::size_t deck_index, float scr
     title->setPositionY(264);
     panel->addChild(title);
 
-    const auto addCard = [this, panel](const content::CardSpec& spec, float x, bool upgraded) {
+    auto* tip = theme::EffectTip::create();
+    tip->useSideMargin(336);
+    overlay_->addChild(tip, 5);
+    const auto addCard = [this, panel, tip](const content::CardSpec& spec, float x, bool upgraded) {
         const std::string caption = upgraded ? "锻造后" : "当前卡牌";
-        auto* label = theme::createStyledLabel(caption + "  ·  " + std::to_string(spec.cost) + " 费",
+        auto* label = theme::createStyledLabel(caption + "  ·  " + std::to_string(spec.cost) + " 点能量",
                                                19, upgraded ? theme::kTextGreen : theme::kTextSecondary);
         label->setPosition(x, 210);
         panel->addChild(label);
-        auto* card = deckCard(spec, run_->characterId(), 1.0f);
+        auto* card = deckCard(spec, run_->characterId(), 1.0f, tip);
         card->setPosition(x, 14);
         panel->addChild(card);
     };

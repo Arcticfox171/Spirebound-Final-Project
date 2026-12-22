@@ -124,6 +124,27 @@ void cooperativeTargets() {
     check(session.getState().players[1].unit.hp == 66, "retarget damage");
 }
 
+void effectHelp() {
+    ui::LocalBattleSession session(nullptr, encounter(120, {"strike"}));
+    const auto help = [&](const CardId& id) {
+        return ui::explainCardEffects(session.findCardInfo(id).value().description);
+    };
+    const auto wish = help("wish");
+    const auto upgraded = help("wish+");
+    check(wish.find("2层金属化") != std::string::npos &&
+              upgraded.find("3层金属化") != std::string::npos &&
+              upgraded.find("自身回合结束时") != std::string::npos &&
+              upgraded.find("每点力量") != std::string::npos, "wish and its two effects");
+    const auto bash = help("bash");
+    check(bash.find("25%") != std::string::npos && bash.find("剩余回合") != std::string::npos,
+          "vulnerable magnitude and duration");
+    const auto cloud = help("crippling_cloud");
+    check(cloud.find("无视格挡") != std::string::npos &&
+              cloud.find("降低 25%") != std::string::npos &&
+              cloud.find("消耗堆") != std::string::npos, "poison, weak and exhaust");
+    check(help("strike") == session.findCardInfo("strike")->description, "unrelated keywords");
+}
+
 void rejectedStart() {
     auto config = encounter(120, {"defend"});
     config.enemies.front().enemyId = "missing_enemy";
@@ -141,7 +162,8 @@ int main() {
         poisonBoundaries();
         cooperativeTargets();
         rejectedStart();
-        std::cout << "4/4 battle presentation test groups passed\n";
+        effectHelp();
+        std::cout << "5/5 battle presentation test groups passed\n";
     } catch (const std::exception& error) {
         std::cerr << "Battle presentation failure: " << error.what() << '\n';
         return 1;

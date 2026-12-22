@@ -97,7 +97,28 @@ struct CardRenderSpec {
     bool selected = false;
 };
 
-cocos2d::Node* createSpireCardNode(const CardRenderSpec& spec, float scale = 1.0f);
+// One shared, non-interactive tooltip above the controls in a screen or modal.
+class EffectTip final : public cocos2d::Node {
+public:
+    enum class Placement { AboveCard, BesideUnit, SideMargin };
+    CREATE_FUNC(EffectTip);
+    bool init() override;
+    void useSideMargin(float width) { margin_width_ = width; }
+    void bind(cocos2d::Node* target, const cocos2d::Size& size, std::string title,
+              std::string text, Placement placement = Placement::BesideUnit,
+              cocos2d::Node* viewport = nullptr);
+
+private:
+    void show(const cocos2d::Vec2& center, const cocos2d::Size& size,
+              const std::string& title, const std::string& text, Placement placement);
+    float margin_width_ = 0;
+    cocos2d::Label* title_ = nullptr;
+    cocos2d::Label* text_ = nullptr;
+    cocos2d::DrawNode* background_ = nullptr;
+};
+
+cocos2d::Node* createSpireCardNode(const CardRenderSpec& spec, float scale = 1.0f,
+                                   EffectTip* tip = nullptr, cocos2d::Node* viewport = nullptr);
 
 }  // namespace theme
 

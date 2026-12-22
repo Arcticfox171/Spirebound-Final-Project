@@ -1,5 +1,6 @@
 #include "ui/battle/BattlePresentation.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <variant>
 
@@ -56,6 +57,44 @@ void updateUnitDisplay(battle::UnitState& unit, const battle::BattleEvent& event
 }
 
 }  // namespace
+
+const std::vector<EffectHelp>& effectGlossary() {
+    static const std::vector<EffectHelp> effects = {
+        {"易伤", "受到的攻击伤害增加 25%。\n层数表示剩余回合，自身回合结束时减 1。"},
+        {"虚弱", "造成的攻击伤害降低 25%。\n层数表示剩余回合，自身回合结束时减 1。"},
+        {"中毒", "自身回合开始时，按层数扣除生命，无视格挡。\n结算后减少 1 层。"},
+        {"力量", "每点力量使每段攻击的基础伤害增加 1 点。\n可以叠加，持续至战斗结束。"},
+        {"敏捷", "每点敏捷使卡牌直接提供的格挡增加 1 点。\n格挡翻倍时不再加成。"},
+        {"格挡", "先抵消攻击伤害，剩余伤害扣除生命。\n自身回合开始时通常清空格挡。"},
+        {"金属化", "自身回合结束时，每层获得 1 点格挡。\n可以叠加，持续至战斗结束。"},
+        {"许愿", "获得 2 层金属化和 1 点力量。\n升级后获得 3 层金属化和 1 点力量。"},
+        {"壁垒", "自身回合开始时保留全部格挡。\n持续至战斗结束。"},
+        {"毒雾", "自身回合开始时，对全体敌人施加中毒。\n每层毒雾施加 1 层中毒。"},
+        {"消耗", "打出后进入消耗堆。\n本场战斗不会再洗回抽牌堆。"},
+        {"能量", "卡牌左上角的数字是出牌需要的能量。\n每回合开始时重置为基础值。"},
+    };
+    return effects;
+}
+
+std::string explainCardEffects(const std::string& description) {
+    std::string text = description;
+    // Match only the card's own text. A definition may mention another effect.
+    std::vector<const EffectHelp*> matches;
+    for (const auto& effect : effectGlossary()) {
+        if (description.find(effect.name) != std::string::npos) {
+            matches.push_back(&effect);
+        }
+    }
+    std::sort(matches.begin(), matches.end(), [&](const EffectHelp* a, const EffectHelp* b) {
+        return description.find(a->name) < description.find(b->name);
+    });
+    for (const auto* effect : matches) {
+        auto detail = effect->detail;
+        detail.erase(std::remove(detail.begin(), detail.end(), '\n'), detail.end());
+        text += "\n\n" + effect->name + "  ·  " + detail;
+    }
+    return text;
+}
 
 std::string phaseName(int phase_index) {
     return "第" + std::to_string(static_cast<std::int64_t>(phase_index) + 1) + "阶段";

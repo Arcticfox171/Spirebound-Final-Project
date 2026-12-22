@@ -21,6 +21,14 @@ struct IntentText {
                                         bool cooperative);
 [[nodiscard]] std::string phaseName(int phase_index);
 
+struct EffectHelp {
+    std::string name;
+    std::string detail;
+};
+
+[[nodiscard]] const std::vector<EffectHelp>& effectGlossary();
+[[nodiscard]] std::string explainCardEffects(const std::string& description);
+
 // EndTurn may contain several enemy actions and the next player turn. Only
 // present the final snapshot once all intermediate steps have been shown.
 struct BattleStep {
