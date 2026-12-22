@@ -717,6 +717,24 @@ void BattleScene::rebuildEnemies() {
         unit_node->addChild(name_lbl, 3);
 
         if (!dead) {
+            if (selected_card_id_.has_value()) {
+                if (const auto* player = localPlayer()) {
+                    for (const auto& inst : player->hand) {
+                        if (inst.id == *selected_card_id_) {
+                            const auto preview =
+                                session_->previewCard(inst.definitionId, display_, enemy.unit.id);
+                            if (preview.has_value() && !preview->targetSummary.empty()) {
+                                effect_tip_->bind(
+                                    unit_node, cocos2d::Size(sprite_dim, sprite_dim),
+                                    "《" + resolveCardName(inst.definitionId) + "》→ " +
+                                        resolveUnitName(enemy.unit.id),
+                                    preview->tooltip, theme::EffectTip::Placement::BesideUnit);
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
             auto* badges = createStatusBadgesRow(effect_tip_, enemy.unit, 0, false,
                                                 count == 1 ? 230.0f : 196.0f);
             badges->setPosition(cocos2d::Vec2(0.0f, -sprite_dim * 0.46f - 70.0f));
@@ -829,6 +847,26 @@ void BattleScene::rebuildHandAndControls() {
         render.id = inst.definitionId;
         render.name = info.has_value() ? info->name : inst.definitionId;
         render.description = info.has_value() ? info->description : "";
+        if (const auto preview =
+                session_->previewCard(inst.definitionId, display_, selected_enemy_id_);
+            preview.has_value()) {
+            render.description = preview->description;
+            render.tooltipText = preview->tooltip;
+            switch (preview->trend) {
+                case CardValueTrend::Buffed:
+                    render.descriptionColor = theme::kTextGreen;
+                    break;
+                case CardValueTrend::Debuffed:
+                    render.descriptionColor = theme::kTextRed;
+                    break;
+                case CardValueTrend::Mixed:
+                    render.descriptionColor = theme::kTextGold;
+                    break;
+                case CardValueTrend::Normal:
+                    render.descriptionColor = theme::kTextPrimary;
+                    break;
+            }
+        }
         if (info.has_value() && !info->ownerCharacterId.empty()) {
             render.ownerCharacterId = info->ownerCharacterId;
         } else if (isStarterBasicCard(inst.definitionId)) {
@@ -1379,7 +1417,15 @@ void BattleScene::onCardClicked(battle::CardInstanceId instance_id) {
     }
 
     selected_card_id_ = instance_id;
-    showFeedback("已选中《" + info->name + "》，点击敌人或再点一次出牌。", false);
+    const auto preview = session_->previewCard(clicked->definitionId, display_, selected_enemy_id_);
+    if (selected_enemy_id_.has_value() && preview.has_value() && !preview->targetSummary.empty()) {
+        showFeedback("已选中《" + info->name + "》→ " + resolveUnitName(*selected_enemy_id_) +
+                         "：" + preview->targetSummary + "（点击敌人或再点牌出牌）",
+                     false);
+    } else {
+        showFeedback("已选中《" + info->name + "》，点击敌人或再点一次出牌。", false);
+    }
+    rebuildEnemies();
     rebuildHandAndControls();
 }
 
@@ -1396,6 +1442,7 @@ void BattleScene::onEnemyClicked(battle::EntityId enemy_id) {
     selected_enemy_id_ = enemy_id;
     showFeedback("已锁定目标：" + resolveUnitName(enemy_id), false);
     rebuildEnemies();
+    rebuildHandAndControls();
 }
 
 void BattleScene::onEndTurnClicked() {

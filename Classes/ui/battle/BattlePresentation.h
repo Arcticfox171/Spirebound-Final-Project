@@ -1,6 +1,7 @@
 #pragma once
 
 #include "battle/BattleEvent.h"
+#include "content/Card.h"
 
 #include <deque>
 #include <optional>
@@ -20,6 +21,24 @@ struct IntentText {
                                         battle::EntityId local_player_id,
                                         bool cooperative);
 [[nodiscard]] std::string phaseName(int phase_index);
+
+enum class CardValueTrend { Normal, Buffed, Debuffed, Mixed };
+
+struct CardPreview {
+    std::string description;
+    std::string tooltip;
+    std::string targetSummary;
+    CardValueTrend trend = CardValueTrend::Normal;
+};
+
+[[nodiscard]] int previewAttackDamage(int base_damage, const battle::UnitState& source,
+                                      const battle::UnitState& target);
+[[nodiscard]] int previewCardBlock(int base_block, const battle::UnitState& player,
+                                   bool apply_dexterity);
+[[nodiscard]] CardPreview previewCard(const content::CardSpec& card,
+                                      const battle::BattleState& state,
+                                      battle::EntityId player_id,
+                                      std::optional<battle::EntityId> target_enemy_id);
 
 struct EffectHelp {
     std::string name;

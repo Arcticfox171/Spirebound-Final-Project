@@ -433,15 +433,17 @@ cocos2d::Node* createSpireCardNode(const CardRenderSpec& spec, float scale, Effe
     root->addChild(type_lbl, 4);
 
     // 6. Card description in bottom dark box (y = -96)
-    auto* desc_lbl = createStyledLabel(spec.description, 15.5f, kTextPrimary, false);
+    auto* desc_lbl = createStyledLabel(spec.description, 15.5f, spec.descriptionColor, false);
     desc_lbl->setDimensions(186.0f, 108.0f);
     desc_lbl->setAlignment(cocos2d::TextHAlignment::CENTER, cocos2d::TextVAlignment::CENTER);
     desc_lbl->setPosition(cocos2d::Vec2(0.0f, -96.0f));
     root->addChild(desc_lbl, 4);
 
     if (tip) {
+        const std::string tip_text =
+            spec.tooltipText.empty() ? explainCardEffects(spec.description) : spec.tooltipText;
         tip->bind(root, {kBaseW, kBaseH}, spec.name + "  ·  " + std::to_string(spec.cost) + " 点能量",
-                  explainCardEffects(spec.description), EffectTip::Placement::AboveCard, viewport);
+                  tip_text, EffectTip::Placement::AboveCard, viewport);
     }
 
     return root;

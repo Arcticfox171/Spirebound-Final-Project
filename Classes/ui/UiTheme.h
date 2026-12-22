@@ -88,6 +88,7 @@ struct CardRenderSpec {
     std::string id;
     std::string name;
     std::string description;
+    std::string tooltipText;       // Optional hover tooltip override (defaults to explainCardEffects).
     std::string ownerCharacterId;  // "ironclad", "silent", or "" for neutral
     int cost = 0;
     battle::CardType type = battle::CardType::Skill;
@@ -95,6 +96,7 @@ struct CardRenderSpec {
     bool exhaust = false;
     bool affordable = true;
     bool selected = false;
+    cocos2d::Color3B descriptionColor = kTextPrimary;
 };
 
 // One shared, non-interactive tooltip above the controls in a screen or modal.
