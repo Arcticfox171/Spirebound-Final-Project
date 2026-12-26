@@ -183,11 +183,11 @@ private:
         const int me = net.isHost() ? 0 : 1;
         if (net.isHost()) {
             std::string ips;
-            for (const auto& ip : lan::localIPv4Addresses()) {
+            for (const auto& entry : lan::localRoomAddresses()) {
                 if (!ips.empty()) ips += "   /   ";
-                ips += ip;
+                ips += entry.network + "  " + entry.ip;
             }
-            text(ips.empty() ? "请将本机局域网 IPv4 地址发给另一位玩家" : "本机 IP    " + ips,
+            text(ips.empty() ? "未找到可用的 IPv4 地址，请检查网络后重新建房" : "本机 IP    " + ips,
                  640, 568, 20, kTextBlue);
         } else {
             text(racing ? "已加入竞逐  ·  双方选择相同角色后准备" :
