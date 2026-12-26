@@ -1,118 +1,118 @@
-# Spirebound-Final-Project
+# Spirebound · 联机卡组构筑冒险
 
-程序设计范式期末小组项目 —— 基于 C++17 与 Cocos2d-x v4 的联机卡组构筑冒险游戏（参考《杀戮尖塔》）。
+[项目文档](docs/ProjectDoc.md) · [答辩 PPT](docs/Spirebound.pptx) · [加分项与演示步骤](docs/BonusPoints.md) · [操作手册](docs/PlayGuide.md) · [目录与代码结构](#代码结构) · [构建与测试](#构建与测试)
 
-**Windows 运行包**　将压缩包完整解压到一个文件夹，保留 `Spirebound.exe` 同目录下的 DLL 和 `Resources` 文件夹。双击 `Spirebound.exe`，点击「开始游戏（单机冒险）」。如需快速演示，首战从第一层下方带「通往升降梯」标注的入口进入。
+《Spirebound》是用 **C++17 和 Cocos2d-x 4.0** 开发的回合制卡牌游戏，对应《程序设计范式》期末项目选题三。玩家从铁甲战士和静默猎手中选择一名角色，在「灰烬尖塔」沿分支路线战斗、选牌、锻造和收集遗物，最终挑战守护者。
 
-桌面版默认以 1280 × 720 窗口启动，可拖动边框调整大小，也可使用标题栏最大化或还原。画面保持 16∶9，窗口比例不同时两侧或上下会留黑边。
+除了单机冒险，两名玩家还可以联手挑战同一个首领，或用同一个种子分别闯关、比较得分。
 
-## 目录结构
+![双人合作实测。左侧铁甲战士打出一张打击，右侧静默猎手已结束回合。](docs/插图/after-played.png)
 
-- `CMakeLists.txt`：统一构建配置（Cocos2d-x v4 引擎 + C++17 游戏目标 `Spirebound`）
-- `Classes/AppDelegate.*`：Cocos2d-x 应用生命周期与窗口初始化入口
-- `Classes/battle/`：战斗引擎公共接口契约与核心实现（成员 A）
-- `Classes/content/`：角色、卡牌、敌人、遗物与静态内容总表（成员 B）
-- `Classes/adventure/` 管理第一章的路线、营地、随机事件，以及本局的生命、牌组、遗物和进度（成员 C）。
-- `Classes/race/` 和 `Classes/ui/RaceView.*` 管理同种竞逐的进度同步、计分、状态栏和双人结算。
-- `Classes/ui/`：主菜单、角色选择、路线地图、共用战斗界面、战后选牌与胜负结算（成员 C）
-- `LanRoom/` 提供 TCP 房间和战斗协议。`Classes/ui/LanLobbyScene.*` 与 `Classes/ui/battle/LanBattleSession.*` 负责联机界面和战斗同步（成员 D）。
-- `proj.win32/`、`proj.linux/`：桌面平台启动入口
-- `Resources/art/`：场景背景、角色/敌人立绘、遗物、卡框、卡牌插画与图标资源
-- `Resources/fonts/`：跨平台开源中文字体及许可文件
+左侧玩家打出「打击」后，能量从 3 降到 2，右侧玩家仍有 3 点能量。两边的守护者都剩 **114 / 120** 点生命。双方看得到彼此的状态，正常双人操作时各自只能看到自己的手牌。
 
-## 本地构建（Windows + Visual Studio）
+## 快速开始
 
-1. 将 **Cocos2d-x v4** SDK 放置到仓库根目录下的 `.cache/cocos2d-x-v4/`（或配置环境变量 `COCOS2DX_ROOT`，或在 CMake 时通过 `-DCOCOS2DX_ROOT_PATH=<路径>` 指定）。
-2. 配置并编译（Windows 须使用 `Win32` 平台；若使用 CMake 4.x，须附带 `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` 以兼容 Cocos2d-x v4 内部子脚本）：
+**Windows 运行包**　拿到试玩包后，完整解压 ZIP 文件，双击 `Spirebound.exe`。保留同目录下的 DLL、`Resources` 和 `Licenses`。运行无需 WSL 或开发工具。只有源码时，见[构建与测试](#构建与测试)。
+
+| 主菜单入口 | 玩法 | 结算 |
+|---|---|---|
+| 开始游戏（单机冒险） | 沿六层地图选路，战后获得的卡牌会带入下一战 | 通关或阵亡后查看牌组和遗物，可用同一种子复盘 |
+| 双人联机合作 | 两人各用自己的角色、手牌和能量，共同挑战一场守护者战斗 | 对比伤害、格挡、失血、治疗和出牌次数，可返回房间再战 |
+| 同种竞逐 | 两人选择同一角色，在相同地图上各自闯关，无需等待对方 | 双方完成后按路线、战斗表现、通关和余血计分，同分为平局 |
+
+想快速体验战后选牌，可以从第一层下方标有「通往升降梯」的入口出发。首战胜利后选一张新牌，乘升降梯直达首领，再打开牌堆确认新牌已加入。
+
+### 操作说明
+
+| 操作 | 方法 |
+|---|---|
+| 出牌 | 把单体攻击牌拖到敌人身上，或先点牌再点目标。无指定目标的牌拖到战场上方松开 |
+| 取消选牌 | 鼠标右键或 Esc |
+| 查看战况 | 悬停查看卡牌与状态，点击「显示日志」查看结算顺序，点击牌堆查看其中的牌 |
+| 结束回合 | 点击「结束回合」。合作时，所有在场且存活的玩家结束回合后敌人才行动 |
+| 复盘 | 选角时输入种子，或在结算页选择「同种子复盘」 |
+
+### 局域网联机
+
+1. 两台电脑运行同一版本，连入可互访的局域网，选择相同的联机模式。合作使用 TCP `39527`，竞逐使用 TCP `39528`。
+2. 房主创建房间后，把对应网络标签旁的 IPv4 地址发给队友。同一热点选 `Wi-Fi`，有线网络选 `Ethernet`。队友只输入数字和点，按回车加入。同机双窗口测试可填 `127.0.0.1`。
+3. 各自选角并准备，房主开始游戏。合作允许不同角色，竞逐要求双方选择同一角色。
+
+合作中客机掉线，房主可以让队友暂时退场或接管角色。客机用原设备申请重连，房主同意后交还控制权。房主离开会中止合作。竞逐在最终比分确认前断线，留下的玩家转入单人结算。详见[等待、重连和连接排查](docs/PlayGuide.md#局域网双人合作)。
+
+## 代码结构
+
+| 目录 | 内容 |
+|---|---|
+| [Classes/](Classes/) | [战斗引擎](Classes/battle/)、[卡牌与角色](Classes/content/)、[冒险进度](Classes/adventure/)、[竞逐规则](Classes/race/)和[游戏界面](Classes/ui/) |
+| [LanRoom/](LanRoom/) | TCP 通信、房间状态、联机协议和[协议测试](LanRoom/tests/) |
+| [Resources/](Resources/) | 游戏图片、中文字体和字体许可 |
+| [proj.win32/](proj.win32/) 和 [proj.linux/](proj.linux/) | Windows 和 Linux 的程序入口 |
+| [tests/](tests/) | 不依赖图形引擎的测试工程，涵盖单机、合作和竞逐 |
+| [docs/](docs/) | 项目报告、答辩幻灯片、操作手册、测试记录和插图 |
+
+
+单机和合作共用一个战斗界面。`BattleScene` 通过 [`IBattleSession`](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/Classes/ui/battle/IBattleSession.h#L51-L95) 提交操作。单机直接调用本地引擎，合作由房主统一结算，再分别返回两名玩家可见的状态。
+
+![从选牌到战斗日志。单机由 LocalBattleSession 调用引擎，合作由 LanBattleSession 向房主提交操作。](docs/插图/session-flow.png)
+
+| 模块 | 关键类与设计 | 代表性改动 |
+|---|---|---|
+| 战斗引擎 | [`BattleEngine`](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/Classes/battle/BattleEngine.cpp#L930-L978) 按卡牌实例检查归属、能量和目标，校验通过后才修改状态 | ezrablake2006 · [#11](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/11) |
+| 角色与战斗内容 | [`Enemy` 的三个派生类](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/Classes/content/Enemy.cpp#L56-L97) 各自决定下一步行动。守护者跨过半血线时切换招式并获得格挡 | Arcticfox171 · [#6](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/6) [#10](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/10) |
+| 冒险与界面 | [`AdventureRun`](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/Classes/adventure/AdventureRun.cpp#L636-L722) 保存本局生命、牌组和遗物。进入下一场战斗时重新构造 `BattleConfig` | SD95-Mouller · [#12](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/12) [#14](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/14) |
+| 联机与竞逐 | [`lan::Session`](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/LanRoom/include/lan/Session.h#L39-L77) 负责 TCP 房间。合作的 `CoopMatch` 和竞逐的 `race::Referee` 分别实现 `lan::Battle` 接口 | muji2007 · [#9](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/9) [#15](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/15) |
+
+战斗引擎采用 PImpl，用 `std::unique_ptr<Impl>` 管理本场状态、随机数生成器和事件日志。内容模块通过 [ContentRegistry](Classes/battle/ContentRegistry.h) 注册回调。以「双重打击」为例，回调生成两段伤害，引擎逐段结算，出牌次数只增加一次。
+
+**两人同时出牌，后到的指令还有效吗？** 假设双方都看到版本 40，房主先出牌后更新到 41。如果仍在同一玩家回合，房主会按当前手牌、能量和目标重新校验客机的操作。进入下一回合后，旧指令会被拒绝。[版本判断](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/LanRoom/src/Session.cpp#L177-L219) · [并发出牌测试](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/LanRoom/tests/protocol_test.cpp#L338-L371)
+
+## 功能演示
+
+### 同种竞逐
+
+![两端使用相同的种子 671642，第一章入口、节点和连线相同。](docs/插图/race-fight.png)
+
+两位玩家都从种子 `671642` 生成的地图出发。房主用同一张地图校验两人的路线，分别记录进度，防止一个节点重复计分。[计分与路线校验](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/Classes/race/SeedRace.cpp#L37-L136)
+
+### 断线重连
+
+![左侧房主收到重连请求，右侧客机等待批准。](docs/插图/rejoin-both-ask.png)
+
+房主批准后，客机接着当前进度操作。接管期间打出的牌和消耗的能量都保留。临时退场的角色如果跨回合归队，要等下一轮才能行动。[恢复状态](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/Classes/ui/battle/LanBattleSession.cpp#L98-L125) · [重连测试](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/tests/lan_battle_tests.cpp#L345-L453)
+
+[查看种子 100001 的双遗物联动、卡牌锻造、首领意图与合作战报](docs/BonusPoints.md)
+
+## 构建与测试
+
+完整游戏需要 **CMake 3.16 及以上、C++17 编译器、Python 3** 和已备齐第三方依赖的 [Cocos2d-x 4.0 SDK](https://github.com/cocos2d/cocos2d-x/tree/v4)。Python 用于同步资源。各段命令均从仓库根目录开始执行。
+
+### Windows
+
+安装 Visual Studio 2022 的「使用 C++ 的桌面开发」工作负载及 Windows SDK，使用 Win32 目标。将引擎放入 `.cache/cocos2d-x-v4/`，或设置 `COCOS2DX_ROOT` 指向 SDK 根目录。使用 CMake 4.x 时保留兼容参数。
 
 ```powershell
-cmake -S . -B build/app -A Win32 "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+cmake -S . -B build/app -A Win32 "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" "-DPYTHON_COMMAND=$((Get-Command python.exe).Source)"
 cmake --build build/app --config Release --target Spirebound --parallel
-```
-
-3. 运行生成的可执行文件：
-
-```powershell
 .\build\app\bin\Spirebound\Release\Spirebound.exe
 ```
 
-## 局域网双人合作
+### Linux
 
-两人使用同一版本，连接同一局域网。在主菜单选择「双人联机合作」。当前支持一场独立的守护者战斗，使用角色的初始牌组和初始遗物，单机冒险的进度不受影响。
+在 Ubuntu 中准备 GCC、Python 3 和引擎所需的图形、音频开发依赖。以下命令假设 SDK 位于 `~/sdk/cocos2d-x-4.0`。启动图形程序需要桌面显示环境。
 
-1. 房主点击「创建房间」，将界面上与队友同网段的 IPv4 地址告诉队友。若有多个地址，选择实际连接的 Wi-Fi 或以太网地址。房主需允许游戏在该网络接收 TCP 39527 端口的连接。
-2. 队友用键盘直接输入房主地址，按退格修改，按 Delete 清空，按回车或点击「加入房间」。在同一台电脑开两个进程验证时，输入 `127.0.0.1`。跨设备时请使用房主的局域网地址。
-3. 各自选择铁甲战士或静默猎手，可以选相同角色。切换角色会取消自己的准备。双方点击「准备」后，由房主点击「开始战斗」。
-4. 玩家阶段双方均可出牌，手牌和能量独立。点击单体攻击牌再点守护者，或再次点击同一张牌。所有存活玩家都点「结束回合」后，敌人才行动。阵亡玩家可以继续观战。
-5. 结算页对比双方角色的剩余生命、直接伤害、格挡、失血、实际回血和出牌次数，并显示回合数、团队伤害与离线、接管或退场情况。伤害按实际扣除的生命计算，团队毒伤只计一次。接管前后均按原角色归属统计，退场不会被记为失血或阵亡。各自点击「返回房间」，双方重新准备即可再战。
+```bash
+cmake -S . -B build/app-linux -DCMAKE_BUILD_TYPE=Release \
+  -DCOCOS2DX_ROOT_PATH="$HOME/sdk/cocos2d-x-4.0" \
+  -DPYTHON_COMMAND="$(command -v python3)"
+cmake --build build/app-linux --target Spirebound -j 4
+cd build/app-linux/bin/Spirebound
+./Spirebound
+```
 
-**合作战斗中断与接管**
+### 独立测试
 
-倒计时由房主统一计时。选择「继续等待」后，双方确认同一轮新的 60 秒等待期，手牌和战斗日志保持不变。请双方使用相同版本。
-
-- 房主离线会中止战斗，另一方回到连接界面。客机离开或超时后，房主可选择「队友退场」「接管队友角色」或「退出房间」。选择继续后会保留原房间，直至本场战斗结束或房主退出。已阵亡的队友离线时无需选择。
-- **断线重连**　客机在原设备上重新进入「双人联机合作」，输入房主 IP 并点击「加入 / 申请重连」。房主同意后双方各自操作原角色。房主拒绝、申请方取消或 30 秒内未获批准，战斗进度不变，客机可再次申请。
-- **角色归队**　接管期间打出的牌、消耗的能量和已结束的回合都保留。选择退场时保留原生命和手牌，同一回合归队延续原行动状态，跨回合归队需等下一轮行动。阵亡角色重连后只能观战。双方的结算统计覆盖整场，重连端显示最近 80 条战斗日志。
-- 双方须使用相同版本。游戏在本机保存随机标识，重新启动后可以再次申请。更换设备或清除游戏设置后无法认领原席位。仅在可信局域网中使用。
-- 一方结束回合或阵亡后，若仍能行动的队友连续 45 秒没有有效操作，双方会看到 15 秒倒计时。满 60 秒时，等待方可以选择上述操作或「继续等待」。选择之前队友恢复出牌或结束回合会取消提示。双方仍在线时，被接管或退场的一方转为观战，下一场恢复正常分工。
-- 「队友退场」保留自己的状态和守护者当前进度，后续仅自己的角色参与战斗。自己的角色已阵亡时不能选择此项。
-- 「接管队友角色」保留两名角色各自的手牌、生命和能量。两人都能行动时可用顶部「切换角色」按钮，结束回合后自动交给仍能行动的角色。接管不恢复已经结束的回合，也不会复活角色。
-
-**连接排查**　若加入失败，先检查两端版本、IP、端口和防火墙，确认无线网络未隔离客户端。WSL2 使用 NAT 时，虚拟网卡地址可能无法从其他设备直连。同机回环只验证本机通信。
-
-## 同种竞逐
-
-1. 两名玩家使用相同版本，进入「同种竞逐」。房主创建房间，另一人输入房主的局域网 IPv4 并加入。竞逐使用 TCP 39528，与合作房间分开。同机开两个窗口可用 `127.0.0.1`。
-2. 两人选相同角色并准备，房主点击「开始竞逐」。房主分发六位数字种子，双方和房主的计分程序按这个种子生成相同的随机地图。同一路线和相同操作下的战斗、奖励及事件可复现。可以在单人冒险中选择相同角色并输入该种子复盘。
-3. 各自在本地闯关，无需互等回合。顶部显示比分、对方所在层与生命、共同种子。先通关或阵亡的人可在结算页等待。两人的成绩都确认后按总分决胜，同分为平局。
-4. 最终比分确认前，一方离开或连接超时，另一方保留原进度、牌组与生命，按单人模式继续及结算。已经在等待的玩家会直接进入个人结算。双方成绩确认后退出不影响已公布的结果。
-
-| 得分项 | 规则 |
-|---|---|
-| 路线 | 普通战胜利 40，精英战胜利 60，完成营地或事件 30。每个节点只结算一次 |
-| 首领 | 击败守护者 500。若从第一层下方入口乘升降梯直达并获胜，另得 190，补偿跳过的四层 |
-| 技巧 | 每场胜利无实际失血加 12，速胜加 8，可叠加。普通、精英、首领的速胜上限分别为 3、5、8 回合。回血不能抵消失血记录 |
-| 余血 | 仅通关时按剩余生命比例乘 80，四舍五入取整 |
-
-回合数只影响速胜，不按现实用时、累计伤害、治疗量或出牌次数加分。房主校验路线和节点顺序，按双方上报的战斗结果计算积分。适用于可信局域网内的友好比赛，竞逐不支持逐步重放验算或断线重连。
-
-## 单机冒险操作说明
-
-1. **主菜单**：点击「开始游戏（单机冒险）」进入角色选择。
-2. **角色选择与种子输入**：点击底部角色头像切换查看角色血量、专属机制与初始遗物；右上角可直接用键盘输入数字冒险种子（0～4294967295）以复盘指定路线，按退格修改、按 Delete 或点「随机」清空留空则自动生成新种子，点击「出发」或按回车进入第一章分支路线地图。
-3. **分支路线地图**　六层随机路线从左到右完整显示，底部显示当前层数与本局种子。红色箭头指向下一层可选的分支，点击金色印记或节点名称进入。右上角「牌组」可查看当前卡牌。
-4. **战斗界面**：
-   - **出牌与取消（参考《杀戮尖塔》交互）**：支持**拖拽打出**与**点击选中后再确认**两种操作。单体牌选中后从牌面伸出曲线瞄准箭头（未瞄准目标时为灰白色，指向存活敌人时变为红色并框选目标，同时实时刷新卡面预计伤害），在目标上松开或左键打出；防御、能力、群体等非指定目标牌选中后会跟随光标浮起，拖入上方战场区域（角色或全体敌人亮起金色瞄准框）松开或左键打出。任意卡牌选中后均可通过**鼠标右键**、按 **Esc** 或在非有效区域松开/点击取消并放回手牌。
-   - 牌面数值会随力量、虚弱、易伤、敏捷、当前格挡与目标中毒实时更新（增益为绿色、减益为红色），出牌前即可看到实际生效数值。
-   - 点击左下角「抽牌」或右下角「弃牌堆 / 消耗堆」可弹窗查看对应牌堆中的卡牌。
-   - 敌人头顶显示行动和扣除格挡前的预计伤害。双人战斗中，「你」和「队友」分别标明每个目标及其伤害。
-   - 卡牌左上角的数字是出牌所需的能量，左下角显示当前能量和每回合的基础能量。角色上方会提示能量不足、目标无效等情况。
-   - 鼠标悬停在手牌、状态标签或已生效的能力上，可以查看具体效果。点击顶部「效果说明」可查阅易伤、金属化、许愿等条目。查看说明不会出牌或消耗能量。
-   - 单机和联机战斗开始时默认收起日志。点击右上角「显示日志」查看按结算顺序记录的事件，点击「隐藏日志」收起。
-   - 点击右下角「结束回合」后，敌人依次预告并执行行动。播放期间暂停出牌，全部行动结束后显示下一轮手牌或战斗结算。
-5. **战后选牌与结算**　普通战和精英战胜利后可从三张奖励牌里选一张，也可以跳过。精英额外掉落一件未持有的公共遗物，自动装备。击败首领或战败后可查看本局冒险种子、获得/锻造/移除的卡牌、最终牌组张数及持有遗物，随后可选择「同种子复盘」（以相同路线、事件与随机项重打本局）、「新种子重开」或「返回主菜单」。
-
-### 第一章 · 灰烬尖塔（随机路线与种子复盘）
-
-全章固定为 6 层、每局按冒险种子程序化生成 13～15 个节点和无交叉分支连线。第 1 层为 2 个开局普通战斗入口，第 6 层为首领「守护者」，中间四层按种子随机分配节点数量、连线拓扑、敌人阵容、2 处营地、2 处精英（地精大块头与哨卫各一）和 2 处随机事件，同时约束不存在连续精英或连续非战斗节点，保证每条完整路线均经历六层并完成 4～6 场战斗（含首领）。同一冒险种子在 Windows 与 Linux 平台均可复现完全一致的地图拓扑、事件、奖励与抽牌顺序。
-
-- **稳健与构筑路线**　可根据随机生成的营地、精英与事件位置自由规划路线。每处营地只能选择一次行动，可以休息恢复生命上限的 30%（满血也可以通过），也可以锻造或移除一张牌。
-- **营地锻造**　点击「锻造卡牌」，选择一张初始牌或奖励牌，对比锻造前后的能量消耗和效果。可点「重选卡牌」或返回营地，预览不消耗机会。点击「确认锻造」后，选中的牌在本局内升级为带 `+` 的版本。每张牌只能锻造一次，同名的其他牌不受影响。例如「打击」的伤害从 6 提高到 9，「壁垒」消耗的能量从 3 点降为 2 点。
-- **随机事件**　两处事件在同一局内各出现一次（赤烬祭坛与旧塔藏书室），顺序和奖励由种子决定。赤烬祭坛可花 8 点生命换取一件未持有的公共遗物，须留至少 1 点生命。旧塔藏书室可获得一张适合当前角色的稀有牌，或恢复最多 10 点生命。放弃奖励会继续前进，点击「返回地图」则保留本次选择机会。
-- **快速演示**　首战选择第一层下方带「通往升降梯」标注的入口，领取奖励牌后点击右下方「升降梯 · 直达首领」，确认后跳过第 2～5 层。可在首领战打出首战获得的牌。进入第二层后无法再使用升降梯。
-- **种子复盘**　在角色选择界面输入已有种子，或在结算界面点击「同种子复盘」，即可复现相同的地图路线、敌人配置、事件与战后奖励，便于对比不同路线和构筑决策。
-
-`AdventureRun` 按 `base_seed_` 确定性生成整章地图，并根据当前节点的出边和已通过的节点判断可达性。营地和事件只在确认有效选择后推进一次，预览不会改变进度或刷新奖励。战斗节点从当前生命、牌组和遗物生成 `BattleConfig`。战后写回结算后的生命值，新增、锻造和移除的卡牌都会影响后续战斗。进度保存在本局内存中，「同种子复盘」按原种子重置，「新种子重开」切换新种子重新生成地图。
-
-## 战斗预告与回归测试
-
-玩家出牌后，敌人按自身回合开始时预计剩余的生命选择招式。中毒会绕过格挡，按当前层数扣血后减少一层。如果毒伤足以击杀敌人，预告会显示「中毒致死，无行动」。守护者若将因毒伤降至半血或以下，玩家可提前看到狂暴攻击的数值。阶段编号和转阶段格挡在实际扣血时更新。
-
-最后一名存活玩家结束回合时，`BattleEngine` 会一并提交敌方行动和后续回合开始或战斗结束的事件。`BattleScene` 先展示每次行动前的目标、伤害和阶段变化，再播放该次行动，最后切换到引擎返回的快照。双人合作时只有房主运行战斗引擎。每次结算由 `LanBattleSession` 向共用界面提供分席位快照和按 `sequence` 排序的增量事件。队友的手牌和抽牌顺序不会显示在本地。
-
-`seed_race_tests` 使用两个真实 TCP 端点测试并发上报、不同步结束、平局和掉线。测试还遍历 128 个种子生成的所有路线，使用模拟战果核对积分，并对两名角色的同种奖励、手牌和事件进行回归检查。
-
-在 Windows 上可从仓库根目录运行以下命令，验证战斗引擎、预告展示、冒险流程、联机协议和真实双人战斗。冒险测试覆盖多组随机种子的全路线遍历、无交叉拓扑与节点约束校验、随机多样性、同种子复盘、真实战斗启动、营地操作、锻造升级和事件边界。锻造测试还会在精英战和首领战实际打出升级牌，核对伤害、能量消耗和效果。测试使用 C++17，无需安装 Cocos2d-x。
+六组测试覆盖战斗引擎、战斗展示、单机冒险、TCP 协议、双人合作和同种竞逐。无需安装 Cocos2d-x。Windows 与 Linux 的 Release 构建均通过 6 组测试。[查看联机测试环境和结果](docs/NetworkTests.md)
 
 ```powershell
 cmake -S tests -B build/tests -A Win32
@@ -120,17 +120,20 @@ cmake --build build/tests --config Release
 cmake -E chdir build/tests ctest -C Release --output-on-failure
 ```
 
-在 Linux / WSL 中可用以下命令运行同一套测试。后两条命令用于构建完整游戏，需要已安装依赖的 Cocos2d-x v4 SDK。
-
 ```bash
 cmake -S tests -B build/tests-linux -DCMAKE_BUILD_TYPE=Release
 cmake --build build/tests-linux -j 4
 cmake -E chdir build/tests-linux ctest --output-on-failure
-cmake -S . -B build/app-linux -DCMAKE_BUILD_TYPE=Release -DCOCOS2DX_ROOT_PATH="$HOME/sdk/cocos2d-x-4.0" -DPYTHON_COMMAND="$(command -v python3)"
-cmake --build build/app-linux --target Spirebound -j 4
 ```
 
-## 第三方依赖与开源许可
+## 开发记录
 
-- **Cocos2d-x v4**：游戏引擎框架（MIT License）。
-- **WenQuanYi Micro Hei（文泉驿微米黑）**：位于 `Resources/fonts/wqy-microhei.ttc`，用于 Windows 与 Linux/WSL 一致的中文渲染，采用 **Apache License 2.0 / GPLv3** 双许可协议，完整版权与许可声明见 `Resources/fonts/LICENSE-wqy-microhei.txt`。
+| 日期 | 主要改动 |
+|---|---|
+| 2026-12-19 至 20 | 确定战斗接口，接入角色与卡牌、单机冒险和 Cocos2d-x 场景。[#1](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/1) [#3](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/3) [#4](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/4) [#5](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/5) |
+| 2026-12-21 | 接入新版引擎，统一内容注册和战斗界面。[#10](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/10) [#11](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/11) [#12](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/12) |
+| 2026-12-22 | 合入局域网合作、随机路线、拖牌、同种竞逐、断线重连和战报。[#9](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/9) [#14](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/14) [#15](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/15) |
+
+## 参考与依赖
+
+玩法参考《杀戮尖塔》。Cocos2d-x 采用 MIT 许可。中文字体使用文泉驿微米黑，许可与字体例外见 [字体声明](https://github.com/Arcticfox171/Spirebound-Final-Project/blob/9b558afad805a438481a10f4fcce85fbe1048d3f/Resources/fonts/LICENSE-wqy-microhei.txt)。Windows 运行包在 `Licenses/` 中附有引擎和相关组件的许可文件。
