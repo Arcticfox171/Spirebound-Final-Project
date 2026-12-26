@@ -87,6 +87,12 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+struct RoomAddress {
+    std::string ip;
+    std::string network;
+};
+
+std::vector<RoomAddress> localRoomAddresses();
 std::vector<std::string> localIPv4Addresses();
 const char* phaseName(Phase phase);
 bool isValidId(const std::string& id);
