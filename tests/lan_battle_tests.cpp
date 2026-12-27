@@ -61,6 +61,7 @@ struct Pair {
 };
 
 void testRoom() {
+    static_assert(CoopRoom::port == 39527, "coop default TCP port");
     Pair pair;
     lan::Session extra({"spirebound-coop-5", {"ironclad", "silent"}});
     check(extra.join("127.0.0.1", pair.host.port()), "extra join");

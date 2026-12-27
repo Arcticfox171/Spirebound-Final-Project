@@ -1,5 +1,6 @@
 #include "lan/BattleProtocol.h"
 #include "lan/Session.h"
+#include "../src/RoomAddresses.h"
 
 #include <chrono>
 #include <cstdint>
@@ -77,6 +78,34 @@ private:
     bool ended_[2] = {false, false};
     int plays_[2] = {0, 0};
 };
+
+void testRoomAddresses() {
+    using lan::net::networkLabel;
+    using lan::net::addRoomAddress;
+    const auto wsl = networkLabel(L"vEthernet (WSL (Hyper-V firewall))", false, false, true);
+    check(wsl.empty(), "WSL adapter visible");
+    check(networkLabel(L"vEthernet (Default Switch)", false, false, true).empty(),
+          "Hyper-V default switch visible");
+    check(networkLabel(L"VirtualBox Host-Only Ethernet Adapter", false, false, true).empty(),
+          "host-only adapter visible");
+    check(!networkLabel(L"vEthernet (External) Hyper-V Virtual Ethernet Adapter", true, false, true).empty(),
+          "external Hyper-V LAN hidden");
+    check(networkLabel(L"ZeroTier One", false, false, true) == "ZeroTier", "ZeroTier hidden");
+    check(networkLabel(L"UU LanPlay", false, false, true) == "UU", "UU adapter hidden");
+    const auto wifi = networkLabel(L"WLAN 2", true, true, false);
+    const auto vpn = networkLabel(L"Tailscale Tunnel", false, false, false);
+    std::vector<lan::RoomAddress> visible;
+    addRoomAddress(visible, "172.17.240.1", wsl);
+    addRoomAddress(visible, "127.0.0.1", wifi);
+    addRoomAddress(visible, "169.254.1.1", wifi);
+    addRoomAddress(visible, "100.80.1.10", wifi);
+    addRoomAddress(visible, "100.80.1.10", wifi);
+    addRoomAddress(visible, "100.80.1.11", vpn);
+    addRoomAddress(visible, "172.17.240.1", "Ethernet");
+    check(visible.size() == 3 && visible[0].network == "Wi-Fi" &&
+          visible[1].network == "Tailscale" && visible[2].network == "Ethernet",
+          "filter addresses by adapter, not subnet");
+}
 
 void testHelpers() {
     check(lan::isValidId("warrior_1.a-b"), "valid id rejected");
@@ -419,6 +448,7 @@ void testConcurrentTurnSession() {
 
 int main() {
     try {
+        testRoomAddresses();
         testHelpers();
         testCommandCodec();
         testViewCodecAndBudget();

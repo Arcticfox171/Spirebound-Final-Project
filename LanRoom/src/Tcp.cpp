@@ -1,4 +1,5 @@
 #include "Tcp.h"
+#include "RoomAddresses.h"
 #include "lan/Session.h"
 
 #ifdef _WIN32
@@ -17,19 +18,36 @@
 
 namespace lan {
 
-std::vector<std::string> localIPv4Addresses() {
-    std::vector<std::string> addresses;
+std::vector<RoomAddress> localRoomAddresses() {
+    std::vector<RoomAddress> addresses;
 #ifdef _WIN32
-    ULONG size = 0;
-    if (GetAdaptersInfo(nullptr, &size) != ERROR_BUFFER_OVERFLOW) return addresses;
-    std::vector<unsigned char> buffer(size);
-    auto* list = reinterpret_cast<IP_ADAPTER_INFO*>(buffer.data());
-    if (GetAdaptersInfo(list, &size) != ERROR_SUCCESS) return addresses;
+    constexpr ULONG flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST |
+                            GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    ULONG size = 15 * 1024;
+    std::vector<unsigned char> buffer;
+    IP_ADAPTER_ADDRESSES* list = nullptr;
+    ULONG status = ERROR_BUFFER_OVERFLOW;
+    for (int i = 0; i < 3 && status == ERROR_BUFFER_OVERFLOW; ++i) {
+        buffer.resize(size);
+        list = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
+        status = GetAdaptersAddresses(AF_INET, flags, nullptr, list, &size);
+    }
+    if (status != NO_ERROR) return addresses;
     for (auto* adapter = list; adapter; adapter = adapter->Next) {
-        for (auto* ip = &adapter->IpAddressList; ip; ip = ip->Next) {
-            std::string address = ip->IpAddress.String;
-            if (address != "0.0.0.0" && address.compare(0, 4, "127.") != 0)
-                addresses.push_back(address);
+        if (adapter->OperStatus != IfOperStatusUp || adapter->IfType == IF_TYPE_SOFTWARE_LOOPBACK)
+            continue;
+        std::wstring name = adapter->FriendlyName ? adapter->FriendlyName : L"";
+        if (adapter->Description) name += std::wstring(L" ") + adapter->Description;
+        const auto label = net::networkLabel(name, adapter->FirstGatewayAddress != nullptr,
+            adapter->IfType == IF_TYPE_IEEE80211, adapter->IfType == IF_TYPE_ETHERNET_CSMACD);
+        if (label.empty()) continue;
+        for (auto* ip = adapter->FirstUnicastAddress; ip; ip = ip->Next) {
+            const auto* sa = ip->Address.lpSockaddr;
+            if (!sa || sa->sa_family != AF_INET || ip->DadState != IpDadStatePreferred) continue;
+            const auto* addr = reinterpret_cast<const sockaddr_in*>(sa);
+            char text[INET_ADDRSTRLEN];
+            if (inet_ntop(AF_INET, &addr->sin_addr, text, sizeof(text)))
+                net::addRoomAddress(addresses, text, label);
         }
     }
 #else
@@ -40,10 +58,26 @@ std::vector<std::string> localIPv4Addresses() {
             !(item->ifa_flags & IFF_UP) || (item->ifa_flags & IFF_LOOPBACK)) continue;
         const auto* ip = reinterpret_cast<const sockaddr_in*>(item->ifa_addr);
         char address[INET_ADDRSTRLEN];
-        if (inet_ntop(AF_INET, &ip->sin_addr, address, sizeof(address))) addresses.emplace_back(address);
+        const std::string name = item->ifa_name ? item->ifa_name : "";
+        if (name.find("docker") == 0 || name.find("veth") == 0 || name.find("virbr") == 0 ||
+            name.find("vboxnet") == 0 || name.find("vmnet") == 0) continue;
+        const auto label = name.find("tailscale") == 0 ? "Tailscale" :
+                           name.find("zt") == 0 ? "ZeroTier" :
+                           name.find("wl") == 0 ? "Wi-Fi" : "IPv4";
+        if (inet_ntop(AF_INET, &ip->sin_addr, address, sizeof(address)))
+            net::addRoomAddress(addresses, address, label);
     }
     freeifaddrs(list);
 #endif
+    std::stable_partition(addresses.begin(), addresses.end(), [](const RoomAddress& entry) {
+        return entry.network == "Wi-Fi" || entry.network == "Ethernet";
+    });
+    return addresses;
+}
+
+std::vector<std::string> localIPv4Addresses() {
+    std::vector<std::string> addresses;
+    for (const auto& entry : localRoomAddresses()) addresses.push_back(entry.ip);
     return addresses;
 }
 
