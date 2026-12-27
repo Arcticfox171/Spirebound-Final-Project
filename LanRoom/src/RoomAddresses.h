@@ -12,6 +12,7 @@ namespace lan::net {
 inline std::string networkLabel(std::wstring name, bool gateway, bool wifi, bool ethernet) {
     for (auto& ch : name) ch = std::towlower(ch);
     const auto has = [&](const wchar_t* key) { return name.find(key) != std::wstring::npos; };
+    if (has(L"uu lanplay")) return "UU";
     if (has(L"tailscale")) return "Tailscale";
     if (has(L"zerotier")) return "ZeroTier";
     if (has(L"wsl") || has(L"default switch") || has(L"docker") ||

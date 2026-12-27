@@ -164,6 +164,20 @@ void testRules() {
     Progress hp;
     hp.hp = 35; hp.maxHp = 70; hp.victory = true;
     check(hp.healthPoints() == 40, "normalize HP");
+    static_assert(Room::port == 39527, "race and coop share default TCP port 39527");
+    static_assert(Room::alternatePort == 39528, "F2 switches to the alternate race port");
+    Room host;
+    check(host.host(0), "host race room");
+    lan::Session wrongMode({"spirebound-coop-5", {"ironclad", "silent"}, "guest-key"});
+    check(wrongMode.join("127.0.0.1", host.network.port()), "cross-mode connect");
+    waitFor([&] { host.network.poll(); wrongMode.poll(); },
+            [&] { return wrongMode.state().phase == Phase::Offline; });
+    check(wrongMode.takeNotice() == "version_mismatch", "cross-mode must be rejected");
+    check(host.network.state().phase == Phase::Waiting, "host stays waiting after wrong-mode reject");
+    Room guest;
+    check(guest.network.join("127.0.0.1", host.network.port()), "retry with race mode");
+    waitFor([&] { host.network.poll(); guest.network.poll(); },
+            [&] { return guest.network.state().phase == Phase::Lobby; });
 }
 
 using Kind = adventure::NodeKind;

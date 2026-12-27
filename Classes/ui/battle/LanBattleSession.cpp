@@ -224,7 +224,8 @@ std::string roomMessage(const std::string& code) {
     if (code == "listen_failed") return "无法创建房间，请检查端口是否已被占用。";
     if (code == "connect_failed" || code == "join_timeout")
         return "连接失败，请核对房主 IP、网络和防火墙设置。";
-    if (code == "version_mismatch") return "双方游戏版本不一致，请使用同一版本。";
+    if (code == "version_mismatch")
+        return "双方版本或联机模式不一致，请使用同一版本并进入同一模式。";
     if (code == "room_full") return "房间已满，请换一个房间。";
     if (code == "seat_reserved") return "本场座位已保留，请从原设备重新加入。";
     if (code == "rejoin_declined") return "房主拒绝了本次重连申请。";

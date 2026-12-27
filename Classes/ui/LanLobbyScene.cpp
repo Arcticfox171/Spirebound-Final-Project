@@ -61,6 +61,15 @@ public:
             redraw();
         }
         const auto code = net.takeNotice();
+        if (code == "connect_timeout" || code == "connect_failed") {
+            notice_->setString("未连通 " + ip_ + " 端口 " + std::to_string(joinPort_) +
+                (code == "connect_timeout" ? "，等待 5 秒超时。请核对双方端口和组网地址。" : "，请核对地址、端口和房间状态。"));
+            return;
+        }
+        if (code == "join_timeout") {
+            notice_->setString("TCP 已连通，等待游戏握手超时。请确认双方在同一模式并保持游戏窗口打开。");
+            return;
+        }
         if (!code.empty()) notice_->setString(code == "same_hero_required"
             ? "同种竞逐需要双方使用相同角色。" : roomMessage(code));
     }
@@ -97,6 +106,11 @@ private:
         auto* keys = cocos2d::EventListenerKeyboard::create();
         keys->onKeyPressed = [this](Key key, cocos2d::Event*) {
             if (phase_ != Phase::Offline || room_->network.state().phase != Phase::Offline) return;
+            if (racing && key == Key::KEY_F2) {
+                joinPort_ = joinPort_ == race::Room::port ? race::Room::alternatePort : race::Room::port;
+                redraw();
+                return;
+            }
             if (key == Key::KEY_ENTER || key == Key::KEY_KP_ENTER) {
                 join();
                 return;
@@ -145,7 +159,7 @@ private:
             return;
         }
         if constexpr (!racing) room_->lastHost = ip_;
-        room_->network.join(ip_, Room::port);
+        room_->network.join(ip_, joinPort_);
     }
 
     void showEntry() {
@@ -156,8 +170,8 @@ private:
         text("我是房主", 396, 462, 27, kTextGold);
         text(racing ? "将房间中显示的本机 IP 发给对手" :
                       "将房间中显示的本机 IP 发给队友", 396, 378, 19);
-        text("使用 TCP 端口 " + std::to_string(Room::port), 396, 338, 17, kTextSecondary);
-        button("创建房间", 396, 256, kBronzeFill, [this] { room_->host(); });
+        text("TCP " + std::to_string(joinPort_) + (racing ? "    双方按 F2 可切换端口" : ""), 396, 338, 17, kTextSecondary);
+        button("创建房间", 396, 256, kBronzeFill, [this] { room_->host(joinPort_); });
         text(racing ? "加入竞逐" : "加入队友", 884, 462, 27, kTextBlue);
         place(createBoxNode({364, 54}, kPanelFillSoft, kGoldBorder), 884, 388);
         address_ = createStyledLabel("", 22, kTextGold);
@@ -247,7 +261,7 @@ private:
         pending_ = room_->network.rejoinPending();
         phase_ = state.phase;
         revision_ = state.revision;
-        text(racing ? "同种竞逐" : "双人联机合作", 640, 640, 42, kTextGold);
+        text(racing ? "同种竞逐   TCP " + std::to_string(room_->network.isHost() ? room_->network.port() : joinPort_) : "双人联机合作", 640, 640, 42, kTextGold);
         if (phase_ == Phase::Offline) {
             showEntry();
         } else if (phase_ == Phase::Connecting || phase_ == Phase::Finished) {
@@ -268,6 +282,7 @@ private:
     cocos2d::Label* address_ = nullptr;
     std::string ip_;
     bool pending_ = false;
+    std::uint16_t joinPort_ = Room::port;
 };
 
 }  // namespace

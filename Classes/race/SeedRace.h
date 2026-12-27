@@ -60,7 +60,8 @@ private:
 
 class Room {
 public:
-    static constexpr std::uint16_t port = 39528;
+    static constexpr std::uint16_t port = 39527;
+    static constexpr std::uint16_t alternatePort = 39528;
     const std::shared_ptr<const content::GameplayData> data;
 private:
     Referee referee_;

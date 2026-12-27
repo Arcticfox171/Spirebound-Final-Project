@@ -91,6 +91,7 @@ void testRoomAddresses() {
     check(!networkLabel(L"vEthernet (External) Hyper-V Virtual Ethernet Adapter", true, false, true).empty(),
           "external Hyper-V LAN hidden");
     check(networkLabel(L"ZeroTier One", false, false, true) == "ZeroTier", "ZeroTier hidden");
+    check(networkLabel(L"UU LanPlay", false, false, true) == "UU", "UU adapter hidden");
     const auto wifi = networkLabel(L"WLAN 2", true, true, false);
     const auto vpn = networkLabel(L"Tailscale Tunnel", false, false, false);
     std::vector<lan::RoomAddress> visible;

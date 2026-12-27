@@ -24,7 +24,7 @@
 
 ![图 1　双人合作首回合。房主打出「打击」后还剩 2 点能量，客机仍有 3 点。两端的守护者均剩 114 点生命。](插图/after-played.png)
 
-[项目仓库](https://github.com/Arcticfox171/Spirebound-Final-Project)　[联机扩展 #15](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/15)　测试版本 `66b9390`
+[项目仓库](https://github.com/Arcticfox171/Spirebound-Final-Project)　[联机扩展 #15](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/15)　早期联调版本 `66b9390`　[房间地址与默认端口 #16](https://github.com/Arcticfox171/Spirebound-Final-Project/pull/16)
 
 ## 系统模块与技术细节
 
@@ -289,6 +289,7 @@ using BattleOperation = std::variant<PlayCard, EndTurn>;
 | V2 联调 | #10、#11、#12、#9 | 完成内容注册、战斗实现、单机流程和局域网合作的对接。 |
 | 冒险与操作改进 | #13、#14 | 清理索引缓存，补充随机地图、种子复盘、锻造、数值预览和拖牌。 |
 | 联机扩展 | #15 | 合入同种竞逐、挂机处理、合作战报和断线重连，并解决拖牌期间队友操作导致的输入中断。 |
+| 房间与联机说明 | #16 | 过滤内部虚拟网卡，标注网络类型，统一默认端口并区分 TCP 连接超时和游戏握手超时。 |
 
 **联机拖牌修复**　玩家拖动攻击牌时，队友结束回合会触发手牌重建，导致原卡牌节点收不到鼠标松开事件。修复后，界面刷新时保留仍然有效且正在拖动的卡牌节点。回归测试中，队友在拖牌期间结束回合，出牌方松开鼠标后能量从 3 点降至 2 点，两端显示的守护者生命均从 120 点降至 114 点。
 
@@ -326,7 +327,7 @@ cd build/app-linux/bin/Spirebound
 ### 3. 两台设备的联机准备
 
 1. 两台电脑使用同一版本并连接同一局域网。双方进入同一模式。房主创建房间，读取与客机同网段的 IPv4 地址。
-2. 房主允许游戏在当前局域网接收入站连接。合作使用 TCP 39527，竞逐使用 TCP 39528。客机输入房主地址加入。仅同机双窗口测试时使用 `127.0.0.1`。
+2. 房主允许游戏在当前局域网接收入站连接。合作与竞逐建房和加入均默认使用 TCP 39527，同机一次只建一个房间。仅在排查竞逐连接时，双方可在建房、加入前按 F2 切到备用端口 39528。客机输入房主地址加入。仅同机双窗口测试时使用 `127.0.0.1`。
 3. 双方选角并准备，由房主开始游戏。同种竞逐要求双方选择相同角色。合作结束后，双方可在战报界面返回房间并重新准备。
 
 ## 代码规范与质量保障
@@ -350,9 +351,11 @@ cmake -E chdir build/tests ctest -C Release --output-on-failure
 | `seed_race_tests` | 独立推进、平局、断线转单人、同种复盘、重复节点和路线计分。 |
 | `lan_protocol` | 房间状态、通信协议、消息校验和错误处理。 |
 
-**测试结果**　Windows 原生 Release、Linux Release 和 Linux Debug 三种构建均通过全部 6 项测试。Linux Debug 还启用了 AddressSanitizer、UndefinedBehaviorSanitizer 和泄漏检测。
+**此前回归测试结果**　Windows 原生 Release、Linux Release 和 Linux Debug 三种构建均通过全部 6 项测试。Linux Debug 还启用了 AddressSanitizer、UndefinedBehaviorSanitizer 和泄漏检测。
 
-**运行测试**　Windows 运行包启动正常。联机测试在同一台 Linux 电脑上运行两个客户端，通过 TCP 完成了合作战斗、断线重连和同种竞逐开局。
+**运行测试**　团队在同一局域网的两台电脑上使用 Windows 试玩包验证了双人合作和同种竞逐，两种模式均使用默认端口 39527。详见[联机测试记录](NetworkTests.md)。
+
+**早期验证**　Windows 运行包启动正常。联机测试在同一台 Linux 电脑上运行两个客户端，通过 TCP 完成了合作战斗、断线重连和同种竞逐开局。
 
 ## 加分项
 
@@ -381,8 +384,8 @@ cmake -E chdir build/tests ctest -C Release --output-on-failure
 
 ## AI 辅助开发说明
 
-团队使用 Codex 辅助开发和调试局域网房间（`LanRoom/`）、同种竞逐（`Classes/race/`）、联机大厅、竞逐界面和相关测试。合作战斗部分涉及 `LanBattleSession` 的联机同步、`BattleEngine` 的退场与归队，以及 `BattleScene` 的角色接管和战报显示。
+团队使用 Codex 辅助开发和调试局域网房间（`LanRoom/`）、同种竞逐（`Classes/race/`）、联机大厅、竞逐界面和相关测试。合作战斗部分涉及 `LanBattleSession` 的联机同步、`BattleEngine` 的退场与归队，以及 `BattleScene` 的角色接管和战报显示。#16 的网卡筛选与诊断涉及 `LanRoom/src/Tcp.cpp`、`RoomAddresses.h`、`Session.cpp` 和 `Classes/ui/LanLobbyScene.cpp`，端口及跨模式检查涉及 `Classes/race/SeedRace.h`、`tests/` 与 `LanRoom/tests/`。
 
 ## 文档更新日期
 
-2026 年 12 月 23 日
+2026 年 12 月 27 日

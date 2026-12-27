@@ -376,7 +376,7 @@ struct Session::Impl {
             return;
         }
         if (now - lastReceive > std::chrono::seconds(joined || pending ? 12 : 5)) {
-            disconnect(joined || pending ? "peer_timeout" : "join_timeout");
+            disconnect(joined || pending ? "peer_timeout" : (connecting ? "connect_timeout" : "join_timeout"));
             return;
         }
         if (connecting) {
